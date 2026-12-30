@@ -3,10 +3,11 @@ name: Gunluk analiz
 on:
   schedule:
     - cron: "0 16 * * 1-5"   # hafta içi 19:00 (Türkiye)
+    - cron: "0 6 * * 1-5"    # hafta içi 09:00, sabah haberleri
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [analiz.py, .github/workflows/guncelle.yml]
+    paths: [analiz.py, sablon.html, .github/workflows/guncelle.yml]
 
 permissions:
   contents: read

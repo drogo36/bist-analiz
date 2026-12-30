@@ -1,37 +1,66 @@
 #!/usr/bin/env python3
-"""BIST analiz raporu: fiyat + haber. Emir göndermez, karar senindir. Yatırım tavsiyesi değildir."""
-import html, json, os, re, subprocess, webbrowser
+"""BIST Pusula: fiyat ve haberden tek sayfalık uygulama üretir (rapor.html).
+Emir göndermez. Yatırım tavsiyesi değildir."""
+import json, re, subprocess, time
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import quote
 
-# Takip ettiğin hisseler: kod ve haberlerde aranacak ad
-HISSELER = {"THYAO": "Türk Hava Yolları", "ASELS": "Aselsan", "BIMAS": "BİM Mağazalar",
-            "KCHOL": "Koç Holding", "TUPRS": "Tüpraş", "EREGL": "Erdemir",
-            "AKBNK": "Akbank", "SISE": "Şişecam", "TCELL": "Turkcell", "FROTO": "Ford Otosan"}
-OLUMLU = ["rekor", "kâr art", "karını art", "yükseliş", "yükseldi", "anlaşma", "sözleşme imza",
-          "yeni sipariş", "temettü", "geri alım", "hedef fiyat yükselt", "büyüme", "ihale kazan"]
-OLUMSUZ = ["zarar", "düşüş", "düştü", "geriledi", "soruşturma", "ceza", "dava", "iflas",
-           "hedef fiyat düşür", "grev", "yangın", "iptal", "kâr azal"]
+# Hisse eklemek için: "KOD": "Haberlerde aranacak ad",
+HISSELER = {
+    "AKBNK": "Akbank", "ARCLK": "Arçelik", "ASELS": "Aselsan", "BIMAS": "BİM Mağazalar",
+    "DOHOL": "Doğan Holding", "EKGYO": "Emlak Konut", "ENKAI": "Enka İnşaat", "EREGL": "Erdemir",
+    "FROTO": "Ford Otosan", "GARAN": "Garanti BBVA", "HALKB": "Halkbank", "ISCTR": "İş Bankası",
+    "KCHOL": "Koç Holding", "KRDMD": "Kardemir", "MGROS": "Migros", "PETKM": "Petkim",
+    "PGSUS": "Pegasus", "SAHOL": "Sabancı Holding", "SASA": "Sasa Polyester", "SISE": "Şişecam",
+    "TAVHL": "TAV Havalimanları", "TCELL": "Turkcell", "THYAO": "Türk Hava Yolları",
+    "TOASO": "Tofaş", "TTKOM": "Türk Telekom", "TUPRS": "Tüpraş", "ULKER": "Ülker",
+    "VAKBN": "VakıfBank", "YKBNK": "Yapı Kredi",
+}
+UFUK = 10          # karne: kaç işlem günü sonrası ölçülür
+GUCLU, ZAYIF = 70, 45
 TR = timezone(timedelta(hours=3))
-KLASOR = Path(os.path.dirname(os.path.abspath(__file__)))
+KLASOR = Path(__file__).resolve().parent
+OLUMLU = ["rekor", "kâr art", "karını art", "yükseliş", "yükseldi", "anlaşma", "sözleşme",
+          "sipariş", "temettü", "geri alım", "büyüme", "ihale kazan"]
+OLUMSUZ = ["zarar", "düşüş", "düştü", "geriledi", "soruşturma", "ceza", "dava", "iflas",
+           "grev", "yangın", "iptal", "kâr azal"]
 
 
 def indir(url):
-    return subprocess.run(["curl", "-sfL", "--max-time", "30", "-A", "Mozilla/5.0", url],
-                          capture_output=True, check=True).stdout
+    for deneme in range(3):
+        try:
+            return subprocess.run(["curl", "-sfL", "--max-time", "30", "-A", "Mozilla/5.0", url],
+                                  capture_output=True, check=True).stdout
+        except subprocess.CalledProcessError:
+            if deneme == 2:
+                raise
+            time.sleep(3 * (deneme + 1))
 
 
-def fiyatlar(kod):
-    r = json.loads(indir(f"https://query1.finance.yahoo.com/v8/finance/chart/{kod}.IS"
+def fiyatlar(sembol):
+    """[(gün, yüksek, düşük, kapanış, hacim)] - yalnızca bitmiş seanslar."""
+    r = json.loads(indir(f"https://query1.finance.yahoo.com/v8/finance/chart/{sembol}.IS"
                          "?range=2y&interval=1d"))["chart"]["result"][0]
-    simdi, sonuc = datetime.now(TR), []
-    for t, k in zip(r["timestamp"], r["indicators"]["quote"][0]["close"]):
+    q, simdi, sonuc = r["indicators"]["quote"][0], datetime.now(TR), []
+    for t, y, d, k, h in zip(r["timestamp"], q["high"], q["low"], q["close"], q["volume"]):
         gun = datetime.fromtimestamp(t, TR).date()
         if k and not (gun == simdi.date() and (simdi.hour, simdi.minute) < (18, 30)):
-            sonuc.append((gun, k))
+            sonuc.append((gun.isoformat(), y or k, d or k, k, h or 0))
     return sonuc
+
+
+def kucult(s):
+    return s.replace("İ", "i").replace("I", "ı").lower()
+
+
+def ton(baslik):
+    b = kucult(baslik)
+    var = lambda liste: any(re.search(r"(?<!\w)" + re.escape(k), b) for k in liste)
+    return var(OLUMLU) - var(OLUMSUZ)
 
 
 def haberler(kod, ad):
@@ -40,119 +69,118 @@ def haberler(kod, ad):
     liste = []
     for i in kok.iter("item"):
         baslik, link = i.findtext("title", ""), i.findtext("link", "")
+        try:
+            zaman = parsedate_to_datetime(i.findtext("pubDate", ""))
+        except (TypeError, ValueError):
+            continue
         if baslik and link.startswith("https://"):
-            liste.append((i.findtext("pubDate", ""), baslik, link))
-    from email.utils import parsedate_to_datetime
-    liste.sort(key=lambda x: parsedate_to_datetime(x[0]) if x[0] else datetime.min.replace(tzinfo=timezone.utc),
-               reverse=True)
-    return liste[:8]
+            liste.append((zaman, baslik, link))
+    liste.sort(key=lambda x: x[0], reverse=True)
+    return [dict(t=z.astimezone(TR).strftime("%d.%m"), b=b, l=l, s=ton(b)) for z, b, l in liste[:6]]
 
 
-def kucult(s):
-    return s.replace("İ", "i").replace("I", "ı").lower()
-
-
-def haber_puani(baslik):
-    b = kucult(baslik)
-    var = lambda liste: any(re.search(r"(?<!\w)" + re.escape(k), b) for k in liste)
-    return var(OLUMLU) - var(OLUMSUZ)
-
-
-def rsi(k, n=14):
-    fark = [b - a for a, b in zip(k[-n - 1:], k[-n:])]
+def puan(k, endeks, i):
+    """0-100 güç puanı; yalnızca i gününe kadar olan veriyi kullanır. endeks k ile hizalı."""
+    ort = lambda n: sum(k[i - n + 1:i + 1]) / n
+    goreli = lambda n: (k[i] / k[i - n]) - (endeks[i] / endeks[i - n])
+    fark = [k[j] - k[j - 1] for j in range(i - 13, i + 1)]
     art, az = sum(f for f in fark if f > 0), -sum(f for f in fark if f < 0)
-    return 100 * art / (art + az) if art + az else 50
+    rsi = 100 * art / (art + az) if art + az else 50
+    maddeler = [
+        (15, k[i] > ort(20), "20 günlük ortalamanın üstünde", "20 günlük ortalamanın altında"),
+        (20, ort(20) > ort(50), "Kısa vadeli trend yukarı", "Kısa vadeli trend aşağı"),
+        (20, k[i] > ort(100), "100 günlük ortalamanın üstünde", "100 günlük ortalamanın altında"),
+        (20, goreli(21) > 0, "Son 1 ayda BIST 100'den güçlü", "Son 1 ayda BIST 100'den zayıf"),
+        (15, goreli(63) > 0, "Son 3 ayda BIST 100'den güçlü", "Son 3 ayda BIST 100'den zayıf"),
+        (10, 45 <= rsi <= 70, f"Momentum dengeli (RSI {rsi:.0f})",
+         f"Aşırı yükselmiş (RSI {rsi:.0f})" if rsi > 70 else f"Momentum zayıf (RSI {rsi:.0f})"),
+    ]
+    return sum(a for a, ok, _, _ in maddeler if ok), [[bool(ok), e if ok else h] for _, ok, e, h in maddeler], rsi
 
 
-def teknik(k):
-    """-3 ile +3 arası puan."""
-    o20, o50 = sum(k[-20:]) / 20, sum(k[-50:]) / 50
-    isaret = lambda x: 1 if x > 0 else -1
-    return isaret(k[-1] - o20) + isaret(o20 - o50) + isaret(k[-1] - k[-21])
-
-
-def gecmis_isabet(k):
-    """Teknik puan olumluyken 5 gün sonra yükselme oranı ve herhangi bir günün oranı."""
-    olumlu, hepsi = [], []
-    for i in range(50, len(k) - 5):
-        yukseldi = k[i + 5] > k[i]
-        hepsi.append(yukseldi)
-        if teknik(k[:i + 1]) >= 2:
-            olumlu.append(yukseldi)
-    oran = lambda x: round(100 * sum(x) / len(x)) if x else None
-    return oran(olumlu), oran(hepsi), len(olumlu)
-
-
-def analiz(kod, ad):
-    veri = fiyatlar(kod)
-    k = [x for _, x in veri]
-    if len(k) < 60:
-        raise ValueError("yetersiz fiyat verisi")
+def incele(kod, ad, endeks_harita):
+    v = [x for x in fiyatlar(kod) if x[0] in endeks_harita]
+    if len(v) < 130:
+        raise ValueError("yetersiz veri")
+    gun, k = [x[0] for x in v], [x[3] for x in v]
+    e = [endeks_harita[g] for g in gun]
+    i = len(k) - 1
+    p, nedenler, rsi = puan(k, e, i)
+    onceki = puan(k, e, i - 1)[0]
+    atr = sum(max(v[j][1] - v[j][2], abs(v[j][1] - k[j - 1]), abs(v[j][2] - k[j - 1]))
+              for j in range(i - 13, i + 1)) / 14
+    ort_hacim = sum(x[4] for x in v[i - 20:i]) / 20
+    hacim = v[i][4] / ort_hacim if ort_hacim else 0
+    zirve = max(x[1] for x in v[-250:])
+    degisim = (k[i] / k[i - 1] - 1) * 100
+    uyari = []
+    if hacim >= 2:
+        uyari.append(f"Hacim normalin {hacim:.1f} katı")
+    if abs(degisim) >= 5:
+        uyari.append(f"Sert hareket: %{degisim:+.1f}")
+    if rsi > 75:
+        uyari.append("Aşırı yükselmiş, geri çekilme riski")
+    if k[i] >= zirve * 0.97:
+        uyari.append("1 yılın zirvesine çok yakın")
+    # karne örnekleri: (puan, UFUK gün sonra BIST 100'e göre fark %)
+    karne = [(puan(k, e, j)[0], ((k[j + UFUK] / k[j]) - (e[j + UFUK] / e[j])) * 100)
+             for j in range(100, len(k) - UFUK)]
     try:
         h = haberler(kod, ad)
     except Exception:
         h = None
-    puan = teknik(k)
-    haber = sum(haber_puani(b) for _, b, _ in h) if h else 0
-    toplam = puan + max(-2, min(2, haber))
-    gorunum = "Olumlu" if toplam >= 2 else "Olumsuz" if toplam <= -2 else "Kararsız"
-    return dict(kod=kod, ad=ad, gun=veri[-1][0], fiyat=k[-1], hafta=(k[-1] / k[-6] - 1) * 100,
-                ay=(k[-1] / k[-22] - 1) * 100, rsi=rsi(k), teknik=puan, haber=haber,
-                gorunum=gorunum, toplam=toplam, haberler=h, isabet=gecmis_isabet(k))
+    return dict(kod=kod, ad=ad, gun=gun[i], fiyat=round(k[i], 2), gunluk=round(degisim, 2),
+                ay=round((k[i] / k[i - 21] - 1) * 100, 1), puan=p, fark=p - onceki, onceki=onceki,
+                nedenler=nedenler, uyari=uyari, stop=round(max(k[i] - 2 * atr, 0), 2),
+                seri=[round(x, 2) for x in k[-90:]], haber=h,
+                karne=ozet([x for x in karne if x[0] >= GUCLU])), karne
 
 
-def isabet_yazisi(x):
-    olumlu, genel, n = x["isabet"]
-    if olumlu is None or n < 20:
-        return "Geçmiş isabet için yeterli örnek yok."
-    ek = "Sinyal anlamlı bir üstünlük göstermemiş." if olumlu - genel < 5 else "Geçmişte normalden sık yükselmiş."
-    return (f"Teknik puan güçlüyken 5 gün sonra yükselme: %{olumlu} ({n} gün). "
-            f"Herhangi bir günde: %{genel}. {ek}")
+def ozet(ornek):
+    if not ornek:
+        return dict(n=0, oran=None, ort=None)
+    f = [x[1] for x in ornek]
+    return dict(n=len(f), oran=round(100 * sum(x > 0 for x in f) / len(f)), ort=round(sum(f) / len(f), 2))
 
 
-def rapor(sonuclar, hatalar):
-    renk = {"Olumlu": "#137333", "Olumsuz": "#b3261e", "Kararsız": "#6b6b6b"}
-    e = html.escape
-    p = ['<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-         "<title>BIST Analiz</title><style>body{font:16px/1.6 -apple-system,sans-serif;max-width:760px;"
-         "margin:40px auto;padding:0 16px;background:#f6f6f4;color:#1d1d1d}section{background:#fff;"
-         "border-radius:12px;padding:24px;margin:24px 0}h2{margin:0}li{margin:8px 0}</style>",
-         f"<h1>BIST Analiz</h1><p>{datetime.now(TR):%d.%m.%Y %H:%M}. Bu bir tahmin aracıdır, "
-         "garanti vermez. Haber puanı yalnızca başlıktaki kelimelere bakar; haberi okumadan güvenme.</p>"]
-    if hatalar:
-        p.append(f"<p><b>Alınamayan hisseler:</b> {e(', '.join(hatalar))}</p>")
-    for x in sonuclar:
-        p.append(f'<section><h2>{x["kod"]} · <span style="color:{renk[x["gorunum"]]}">{x["gorunum"]}</span></h2>'
-                 f'<p>{e(x["ad"])} · {x["fiyat"]:.2f} TL ({x["gun"]:%d.%m.%Y} kapanışı)<br>'
-                 f'1 hafta: %{x["hafta"]:+.1f} · 1 ay: %{x["ay"]:+.1f} · RSI: {x["rsi"]:.0f}<br>'
-                 f'Teknik puan: {x["teknik"]:+d} / 3 · Haber puanı: {x["haber"]:+d}</p>'
-                 f"<p><small>{e(isabet_yazisi(x))}</small></p><ul>")
-        if x["haberler"] is None:
-            p.append("<li><b>Haberler indirilemedi</b>; görünüm yalnızca fiyata dayanıyor.</li>")
-        elif not x["haberler"]:
-            p.append("<li>Son 7 günde haber bulunamadı.</li>")
-        for _, baslik, link in x["haberler"] or []:
-            p.append(f'<li><a href="{e(link)}">{e(baslik)}</a></li>')
-        p.append("</ul></section>")
-    return "".join(p)
+def topla():
+    endeks = fiyatlar("XU100")
+    harita, ek = {x[0]: x[3] for x in endeks}, [x[3] for x in endeks]
+    hisseler, ornekler, hatalar = [], [], []
+    with ThreadPoolExecutor(4) as havuz:
+        isler = {kod: havuz.submit(incele, kod, ad, harita) for kod, ad in HISSELER.items()}
+        for kod, i in isler.items():
+            try:
+                h, o = i.result()
+                hisseler.append(h)
+                ornekler += o
+            except Exception as hata:
+                hatalar.append(kod)
+                print(f"{kod} alınamadı: {type(hata).__name__}")
+    if not hisseler:
+        raise SystemExit("Hiç hisse verisi alınamadı.")
+    hisseler.sort(key=lambda x: (-x["puan"], -x["ay"]))
+    ort50 = sum(ek[-50:]) / 50
+    ustunde = sum(x["seri"][-1] > sum(x["seri"][-50:]) / 50 for x in hisseler)
+    return dict(
+        zaman=datetime.now(TR).strftime("%d.%m.%Y %H:%M"), ufuk=UFUK, guclu=GUCLU, zayif=ZAYIF,
+        endeks=dict(deger=round(ek[-1]), gunluk=round((ek[-1] / ek[-2] - 1) * 100, 2),
+                    yukari=ek[-1] > ort50, genislik=round(100 * ustunde / len(hisseler))),
+        karne=dict(guclu=ozet([x for x in ornekler if x[0] >= GUCLU]),
+                   zayif=ozet([x for x in ornekler if x[0] < ZAYIF]), hepsi=ozet(ornekler)),
+        hisseler=hisseler, hatalar=hatalar)
 
 
 def main():
-    sonuclar, hatalar = [], []
-    for kod, ad in HISSELER.items():
-        print(f"{kod} inceleniyor...")
-        try:
-            sonuclar.append(analiz(kod, ad))
-        except Exception as hata:
-            hatalar.append(kod)
-            print(f"  alınamadı: {type(hata).__name__}")
-    if not sonuclar:
-        raise SystemExit("Hiç veri alınamadı. İnterneti kontrol et.")
-    sonuclar.sort(key=lambda x: x["toplam"], reverse=True)
-    yol = KLASOR / "rapor.html"
-    yol.write_text(rapor(sonuclar, hatalar), encoding="utf-8")
-    print(f"\nRapor hazır: {yol}")
-    webbrowser.open(yol.as_uri())
+    veri = topla()
+    sablon = (KLASOR / "sablon.html").read_text(encoding="utf-8")
+    gomulu = json.dumps(veri, ensure_ascii=False).replace("<", "\\u003c")
+    (KLASOR / "rapor.html").write_text(sablon.replace("/*VERI*/null", gomulu), encoding="utf-8")
+    haberli = sum(bool(x["haber"]) for x in veri["hisseler"])
+    print(f"Hisse: {len(veri['hisseler'])}, haberi gelen: {haberli}, alınamayan: {veri['hatalar']}")
+    print("Endeks:", veri["endeks"])
+    print("Karne:", veri["karne"])
+    print("İlk 5:", [(x["kod"], x["puan"]) for x in veri["hisseler"][:5]])
 
 
 if __name__ == "__main__":
