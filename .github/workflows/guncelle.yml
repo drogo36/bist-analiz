@@ -4,6 +4,9 @@ on:
   schedule:
     - cron: "0 16 * * 1-5"   # hafta içi 19:00 (Türkiye)
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [analiz.py, .github/workflows/guncelle.yml]
 
 permissions:
   contents: read
