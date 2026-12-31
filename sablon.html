@@ -18,12 +18,13 @@ h1{font-size:26px;margin:8px 0 0}h2{font-size:17px;margin:28px 0 10px}.soluk{col
 .iki{display:grid;grid-template-columns:1fr 1fr;gap:12px}.iki .kart{margin:0}.buyuk{font-size:24px;font-weight:700}
 .etiket{display:inline-block;border:1px solid var(--cizgi);border-radius:20px;padding:3px 10px;margin:3px 4px 0 0;font-size:12px}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#0f1420ee;border-top:1px solid var(--cizgi);padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
-nav button{flex:1;background:none;border:0;color:var(--soluk);font:inherit;padding:10px 0;border-radius:12px}
+nav button{flex:1;font-size:13px!important;background:none;border:0;color:var(--soluk);font:inherit;padding:10px 0;border-radius:12px}
 nav button.aktif{color:var(--yazi);background:var(--kart)}
 input,select,.dugme{width:100%;background:#0b0f17;border:1px solid var(--cizgi);color:var(--yazi);border-radius:12px;padding:11px;font:inherit;margin:5px 0}
 .dugme{background:var(--mavi);color:#06101f;font-weight:700;border:0;cursor:pointer}
 a{color:var(--mavi);text-decoration:none}li{margin:8px 0}ul{padding-left:18px}svg{display:block;width:100%}
 dialog{background:var(--bg);color:var(--yazi);border:1px solid var(--cizgi);border-radius:20px;width:min(700px,94vw);max-height:90vh;padding:18px}
+.donem{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}.donem div{background:var(--kart);border:1px solid var(--cizgi);border-radius:12px;padding:8px;text-align:center}
 .cipler{display:flex;gap:6px;overflow-x:auto;padding:8px 0}.cipler button{background:var(--kart);border:1px solid var(--cizgi);color:var(--soluk);border-radius:20px;padding:6px 13px;font:inherit;font-size:13px;white-space:nowrap}
 .cipler button.aktif{background:var(--mavi);color:#06101f;border-color:var(--mavi)}
 canvas{width:100%;height:340px;touch-action:pan-y;background:#0f1420;border-radius:14px;display:block}#bilgi{min-height:40px;font-size:12px}
@@ -40,13 +41,20 @@ const secim=()=>V.hisseler.filter(h=>grup==='Tümü'||h.grup===grup);
 const cipler=()=>`<div class="cipler">${['Tümü',...V.gruplar].map(g=>`<button data-grup="${g}" class="${g===grup?'aktif':''}">${g}</button>`).join('')}</div>`;
 const yz=x=>`<span class="${x>=0?'g':'k'}">%${x>0?'+':''}${tl(x)}</span>`;
 const sinif=p=>p>=V.guclu?'g':p<V.zayif?'k':'s';
-const bul=k=>V.hisseler.find(x=>x.kod===k);
+const bul=k=>V.hisseler.find(x=>x.kod===k)||V.fonlar.find(x=>x.kod===k);
+const DONEM=[['g','Günlük'],['h','Haftalık'],['a','Aylık'],['u','3 Aylık'],['yb','Yılbaşı'],['y','Yıllık']];
+const yzb=x=>x===null?'<span class="soluk">–</span>':yz(x);
+const uclu=h=>`<div class="soluk">G ${yzb(h.get.g)} · A ${yzb(h.get.a)} · Y ${yzb(h.get.y)}</div>`;
+const tablo=h=>`<div class="donem">${DONEM.map(([k,a])=>`<div><span class="soluk">${a}</span><br>${yzb(h.get[k])}</div>`).join('')}</div>`;
+let sira='puan',fsira='y';
+const sirala=(a,k)=>k==='puan'?a:[...a].sort((x,y)=>(y.get[k]??-1e9)-(x.get[k]??-1e9));
+const siralar=(ad,liste,secili)=>`<div class="cipler">${liste.map(([k,a])=>`<button data-${ad}="${k}" class="${k===secili?'aktif':''}">${a}</button>`).join('')}</div>`;
 let portfoy=[];try{portfoy=JSON.parse(localStorage.getItem('portfoy'))||[]}catch(e){}
 const kaydet=()=>{try{localStorage.setItem('portfoy',JSON.stringify(portfoy))}catch(e){}};
 
 const satir=(h,alt)=>`<button class="kart satir" data-kod="${esc(h.kod)}">
-<div class="puan ${sinif(h.puan)}">${h.puan}</div><div><b>${esc(h.kod)}</b><div class="soluk">${esc(alt??h.ad)}</div></div>
-<div class="sag">${tl(h.fiyat)}${pb(h)}<br>${yz(h.gunluk)}</div></button>`;
+<div class="puan ${h.fon?'':sinif(h.puan)}">${h.fon?'F':h.puan}</div><div><b>${esc(h.kod)}</b><div class="soluk">${esc(alt??h.ad)}</div>${uclu(h)}</div>
+<div class="sag">${h.fon?h.fiyat.toLocaleString('tr-TR',{maximumFractionDigits:6})+' TL':tl(h.fiyat)+pb(h)}</div></button>`;
 
 function karneMetni(k){
  const g=k.guclu,t=k.hepsi;
@@ -66,20 +74,27 @@ function bugun(){
 <h2>Güçlüye dönenler</h2>${liste(yeni)}<h2>Zayıflayanlar</h2>${liste(dusen)}
 <h2>Dikkat isteyenler</h2>${liste(dikkat,h=>h.uyari.join(' · '))}<h2>En güçlü 5</h2>${liste(H.slice(0,5))}`;
 }
-const suz=q=>{q=q.toLocaleLowerCase('tr');return secim().filter(h=>(h.kod+' '+h.ad).toLocaleLowerCase('tr').includes(q)||(h.kod+' '+h.ad).toLowerCase().includes(q)).map(h=>satir(h)).join('')};
+const suz=q=>{q=q.toLocaleLowerCase('tr');return sirala(secim(),sira).filter(h=>(h.kod+' '+h.ad).toLocaleLowerCase('tr').includes(q)||(h.kod+' '+h.ad).toLowerCase().includes(q)).map(h=>satir(h)).join('')};
 function tumu(){
- return `<h1>Piyasalar</h1>${cipler()}<input id="ara" placeholder="Kod veya ad ara" autocomplete="off"><div id="liste">${suz('')}</div>
+ return `<h1>Piyasalar</h1>${cipler()}${siralar('sira',[['puan','Puana göre'],...DONEM],sira)}<input id="ara" placeholder="Kod veya ad ara" autocomplete="off"><div id="liste">${suz('')}</div>
  ${V.hatalar.length?`<p class="k">Alınamayan: ${esc(V.hatalar.join(', '))}</p>`:''}`;
+}
+function fonlar(){
+ return `<h1>Fonlar</h1><div class="soluk">TEFAS fiyatları · en yüksek getiriden sırala</div>${siralar('fsira',DONEM,fsira)}
+ ${sirala(V.fonlar,fsira).map(h=>satir(h)).join('')}
+ ${V.fonlar.length?'':'<div class="kart">Fon verisi şu an alınamadı.</div>'}
+ ${V.fon_hata.length?`<p class="soluk">Alınamayan: ${esc(V.fon_hata.join(', '))}</p>`:''}
+ <p class="soluk">Geçmiş getiri gelecek getiriyi göstermez. Vergi ve kesintiler dahil değildir.</p>`;
 }
 function portfoyum(){
  const top={};
  const kartlar=portfoy.map((p,i)=>{const h=bul(p.kod);if(!h)return`<div class="kart">${esc(p.kod)}: bugün veri yok <button class="dugme" data-sil="${i}">Sil</button></div>`;
   const m=p.adet*p.alis,d=p.adet*h.fiyat,t=top[h.birim]||(top[h.birim]=[0,0]);t[0]+=m;t[1]+=d;
-  const not=h.puan<V.zayif?'Zayıflamış, gözden geçir':h.fiyat<p.alis*0.92?'Alışının %8 altında':h.puan>=V.guclu?'Güç sürüyor':'Nötr, izle';
-  return satir(h,`${p.adet} adet · alış ${tl(p.alis)} · ${not}`)+`<div class="soluk">Kâr/zarar: ${tl(d-m)}${pb(h)} (${yz((d/m-1)*100)}) · örnek zarar-durdur: ${tl(h.stop)}${pb(h)} · <a href="#" data-sil="${i}">sil</a></div>`}).join('');
+  const not=h.fon?'Fon':h.puan<V.zayif?'Zayıflamış, gözden geçir':h.fiyat<p.alis*0.92?'Alışının %8 altında':h.puan>=V.guclu?'Güç sürüyor':'Nötr, izle';
+  return satir(h,`${p.adet} adet · alış ${tl(p.alis)} · ${not}`)+`<div class="soluk">Kâr/zarar: ${tl(d-m)}${pb(h)} (${yz((d/m-1)*100)})${h.fon?'':' · örnek zarar-durdur: '+tl(h.stop)+pb(h)} · <a href="#" data-sil="${i}">sil</a></div>`}).join('');
  return `<h1>Portföyüm</h1><div class="soluk">Yalnızca bu cihazda saklanır, internete gönderilmez.</div>
  ${Object.entries(top).map(([b,[m,d]])=>`<div class="kart"><div class="soluk">Toplam değer (${esc(b)})</div><div class="buyuk">${tl(d)}</div>${tl(d-m)} (${yz((d/m-1)*100)})</div>`).join('')}
- ${kartlar}<form class="kart" id="ekle"><b>Hisse ekle</b><select name="kod">${V.hisseler.filter(h=>h.grup!=='Endeks').map(h=>h.kod).sort().map(k=>`<option>${esc(k)}</option>`).join('')}</select>
+ ${kartlar}<form class="kart" id="ekle"><b>Hisse ekle</b><select name="kod">${[...V.hisseler.filter(h=>h.grup!=='Endeks'),...V.fonlar].map(h=>h.kod).sort().map(k=>`<option>${esc(k)}</option>`).join('')}</select>
  <input name="adet" type="number" min="0.0001" step="any" required placeholder="Adet"><input name="alis" type="number" min="0.0001" step="any" required placeholder="Alış fiyatı (aracın para biriminde)"><button class="dugme">Ekle</button></form>`;
 }
 function karne(){
@@ -108,8 +123,10 @@ function ciz_grafik(){
   d.forEach((i,j)=>j?x.lineTo(X(i),Y(B[i][2])):x.moveTo(X(i),Y(B[i][2])));[...d].reverse().forEach(i=>x.lineTo(X(i),Y(B[i][0])));x.fill();
   cizgi(B.map(b=>b&&b[2]),'#60a5fa');cizgi(B.map(b=>b&&b[1]),'#3b5b86');cizgi(B.map(b=>b&&b[0]),'#60a5fa')}
  if(G.ort){cizgi(o20,'#fbbf24');cizgi(o50,'#c084fc')}
+
+ if(h.fon)cizgi(m.map(v=>v[4]),'#35d399');
  const hm=Math.max(...gor.map(v=>v[5]))||1;
- gor.forEach((v,j)=>{const i=bas+j,renk=v[4]>=v[1]?'#35d399':'#fb7185';x.strokeStyle=x.fillStyle=renk;x.lineWidth=1;
+ if(!h.fon)gor.forEach((v,j)=>{const i=bas+j,renk=v[4]>=v[1]?'#35d399':'#fb7185';x.strokeStyle=x.fillStyle=renk;x.lineWidth=1;
   x.beginPath();x.moveTo(X(i),Y(v[2]));x.lineTo(X(i),Y(v[3]));x.stroke();
   x.fillRect(X(i)-dx*.35,Math.min(Y(v[1]),Y(v[4])),Math.max(1,dx*.7),Math.max(1,Math.abs(Y(v[1])-Y(v[4]))));
   x.globalAlpha=.35;x.fillRect(X(i)-dx*.35,H-14-v[5]/hm*40,Math.max(1,dx*.7),v[5]/hm*40);x.globalAlpha=1});
@@ -119,7 +136,7 @@ function ciz_grafik(){
  x.fillStyle='#8b96a9';const tarih=d=>d.split('-').reverse().join('.');
  x.fillText(tarih(gor[0][0]),2,H-3);x.fillText(tarih(gor.at(-1)[0]),sag-52,H-3);
  let k=son-1;if(G.imlec!==null){k=Math.min(son-1,bas+Math.floor(G.imlec/dx));x.strokeStyle='#8b96a9';x.beginPath();x.moveTo(X(k),0);x.lineTo(X(k),H-14);x.stroke()}
- const v=m[k];$('#bilgi').innerHTML=`<b>${tarih(v[0])}</b> · Açılış ${tl(v[1])} · Yüksek ${tl(v[2])} · Düşük ${tl(v[3])} · Kapanış ${tl(v[4])}${B[k]?`<br>Bollinger: ${tl(B[k][0])} – ${tl(B[k][2])}`:''}`;
+ const v=m[k];$('#bilgi').innerHTML=h.fon?`<b>${tarih(v[0])}</b> · Fiyat ${v[4].toLocaleString('tr-TR',{maximumFractionDigits:6})} TL`:`<b>${tarih(v[0])}</b> · Açılış ${tl(v[1])} · Yüksek ${tl(v[2])} · Düşük ${tl(v[3])} · Kapanış ${tl(v[4])}${B[k]?`<br>Bollinger: ${tl(B[k][0])} – ${tl(B[k][2])}`:''}`;
 }
 function oynat(){
  durdur();const m=G.h.mum.length;G.imlec=null;G.son=Math.max(20,m-G.n);let once=0;
@@ -145,13 +162,20 @@ function grafik_baglan(h){
  $('#araclar').onclick=e=>{const b=e.target.closest('button');if(!b)return;durdur();const d=b.dataset;
   if(d.n){G.n=+d.n;G.son=h.mum.length}if(d.ac)G[d.ac]=!G[d.ac];dugmeler();d.oynat?oynat():ciz_grafik()};
 }
+function fon_ac(h){
+ const d=$('#detay');
+ d.innerHTML=`<button class="dugme" id="kapat">Kapat</button><h1>${esc(h.kod)}</h1><div class="soluk">${esc(h.ad)} · ${h.gun.split('-').reverse().join('.')}</div>
+ ${tablo(h)}<div class="cipler" id="araclar"></div><canvas id="tuval"></canvas><div id="bilgi"></div>`;
+ if(!d.open)d.showModal();d.scrollTop=0;$('#kapat').onclick=()=>d.close();grafik_baglan(h);oynat();
+}
 function ac(kod){
+ if(bul(kod).fon){durdur();return fon_ac(bul(kod))}
  durdur();const h=bul(kod),d=$('#detay'),kripto=h.grup==='Kripto';
  const sev=(a,ad)=>a.length?a.map(([f,n])=>`<span class="etiket">${ad} ${tl(f)} · ${n} temas</span>`).join(''):`<span class="etiket">Yakında ${ad.toLowerCase()} yok</span>`;
  const haber=h.haber===null?'<p class="k">Haberler indirilemedi.</p>':!h.haber.length?'<p>Son 7 günde haber yok.</p>':
   `<ul>${h.haber.map(n=>`<li><span class="${n.s>0?'g':n.s<0?'k':'soluk'}">●</span> <a href="${esc(n.l)}" target="_blank" rel="noopener">${esc(n.b)}</a> <span class="soluk">${n.t}</span></li>`).join('')}</ul>`;
  d.innerHTML=`<button class="dugme" id="kapat">Kapat</button><h1>${esc(h.kod)} <span class="${sinif(h.puan)}">${h.puan}/100</span></h1>
- <div class="soluk">${esc(h.ad)} · ${tl(h.fiyat)}${pb(h)} · 1 ay ${yz(h.ay)}</div>
+ <div class="soluk">${esc(h.ad)} · ${tl(h.fiyat)}${pb(h)} </div>${tablo(h)}
  <div class="cipler" id="araclar"></div><canvas id="tuval"></canvas><div id="bilgi"></div><div class="soluk">Sürükle: geçmişe git · iki parmak: yakınlaştır</div>
  <div>${sev(h.destek,'Destek')}${sev(h.direnc,'Direnç')}</div>
  <div>${h.uyari.map(u=>`<span class="etiket s">${esc(u)}</span>`).join('')}</div>
@@ -167,7 +191,7 @@ function ac(kod){
   const n=f>0?Math.max(0,Math.floor(Math.min(p*r/100/f,p/h.fiyat)*(kripto?1e4:1))/(kripto?1e4:1)):0;
   $('#sonuc').innerHTML=p>0&&r>0?`En fazla <b>${tl(n)} adet</b> (${tl(n*h.fiyat)}${pb(h)}). Zarar-durdur çalışırsa yaklaşık kayıp ${tl(n*f)}${pb(h)}.`:''};
 }
-const SAYFA={'Bugün':bugun,'Piyasalar':tumu,'Portföyüm':portfoyum,'Karne':karne};let secili='Bugün';
+const SAYFA={'Bugün':bugun,'Piyasalar':tumu,'Fonlar':fonlar,'Portföyüm':portfoyum,'Karne':karne};let secili='Bugün';
 function ciz(){
  $('#ana').innerHTML=SAYFA[secili]()+'<p class="soluk">Yatırım tavsiyesi değildir. Karar ve sorumluluk sana aittir.</p>';
  $('#alt').innerHTML=Object.keys(SAYFA).map(s=>`<button class="${s===secili?'aktif':''}" data-sayfa="${s}">${s}</button>`).join('');
@@ -177,6 +201,8 @@ function ciz(){
 document.addEventListener('click',e=>{
  const s=e.target.closest('[data-sayfa]'),k=e.target.closest('[data-kod]'),x=e.target.closest('[data-sil]'),g=e.target.closest('[data-grup]');
  if(g){grup=g.dataset.grup;ciz();return}
+ const o=e.target.closest('[data-sira]'),f=e.target.closest('[data-fsira]');
+ if(o){sira=o.dataset.sira;ciz();return}if(f){fsira=f.dataset.fsira;ciz();return}
  if(x){e.preventDefault();portfoy.splice(+x.dataset.sil,1);kaydet();ciz()}
  else if(s){secili=s.dataset.sayfa;ciz();scrollTo(0,0)}
  else if(k)ac(k.dataset.kod);

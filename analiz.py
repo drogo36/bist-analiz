@@ -2,6 +2,7 @@
 """BIST Pusula: fiyat ve haberden tek sayfalık uygulama üretir (rapor.html).
 Emir göndermez. Yatırım tavsiyesi değildir."""
 import json, re, subprocess, time
+from bisect import bisect_right
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -44,6 +45,9 @@ GRUPLAR = {
                "XRP-USD": "XRP"},
 }
 KIYAS = {"BIST": ("XU100.IS", "BIST 100"), "ABD": ("^GSPC", "S&P 500")}
+# Takip edilen TEFAS fonları: listeye fon kodu ekleyip çıkarabilirsin.
+FONLAR = ["AFA", "AFO", "AFT", "AES", "BUY", "DBH", "GTA", "HKH", "IIH", "IPB", "IPJ", "KZL", "MAC",
+          "NNF", "PPF", "TCD", "TI2", "TI3", "TTE", "YAS", "YZG"]
 UFUK = 10          # karne: kaç işlem günü sonrası ölçülür
 GUCLU, ZAYIF = 70, 45
 TR = timezone(timedelta(hours=3))
@@ -81,6 +85,101 @@ def fiyatlar(sembol):
             a = a or k
             sonuc[gun.isoformat()] = (gun.isoformat(), max(y or k, a, k), min(d or k, a, k), k, h or 0, a)
     return m.get("currency", ""), [sonuc[g] for g in sorted(sonuc)]
+
+
+def getiriler(gunler, k):
+    """Takvime göre % getiriler. Yeterli geçmiş yoksa None."""
+    son = datetime.fromisoformat(gunler[-1]).date()
+
+    def bazdan(hedef):
+        h = hedef.isoformat()
+        i = bisect_right(gunler, h) - 1
+        if i < 0:  # geçmiş hedef günden en fazla 7 gün sonra başlıyorsa ilk fiyat
+            if (datetime.fromisoformat(gunler[0]).date() - hedef).days > 7:
+                return None
+            i = 0
+        elif (hedef - datetime.fromisoformat(gunler[i]).date()).days > 10:  # arada veri boşluğu
+            return None
+        return round((k[-1] / k[i] - 1) * 100, 2)
+
+    return {"g": round((k[-1] / k[-2] - 1) * 100, 2), "h": bazdan(son - timedelta(days=7)),
+            "a": bazdan(son - timedelta(days=30)), "u": bazdan(son - timedelta(days=91)),
+            "yb": bazdan(son.replace(month=1, day=1) - timedelta(days=1)),
+            "y": bazdan(son - timedelta(days=365))}
+
+
+def tefas(yol, govde):
+    cevap = subprocess.run(
+        ["curl", "-s", "--max-time", "30", "-w", "\n%{http_code}", "-H", "Content-Type: application/json",
+         "-H", "Accept: application/json", "--data", json.dumps(govde),
+         "https://www.tefas.gov.tr/api/funds/" + yol], capture_output=True, text=True, check=True).stdout
+    metin, durum = cevap.rsplit("\n", 1)
+    if durum != "200" or not metin.lstrip().startswith(("{", "[")):
+        raise OSError(f"TEFAS HTTP {durum}: {metin[:120]!r}")
+    return json.loads(metin)
+
+
+def kayitlar(x, anahtar):
+    """Yanıtın içinde verilen alanı taşıyan sözlükleri bulur."""
+    if isinstance(x, dict):
+        if x.get(anahtar) not in (None, ""):
+            yield x
+        for v in x.values():
+            yield from kayitlar(v, anahtar)
+    elif isinstance(x, list):
+        for v in x:
+            yield from kayitlar(v, anahtar)
+
+
+def tarih(x):
+    x = str(x)
+    if x.isdigit() and len(x) >= 10:
+        return datetime.fromtimestamp(int(x[:10]), TR).date().isoformat()
+    for bicim, n in (("%Y-%m-%d", 10), ("%d.%m.%Y", 10), ("%Y%m%d", 8)):
+        try:
+            return datetime.strptime(x[:n], bicim).date().isoformat()
+        except ValueError:
+            pass
+    raise ValueError("tarih okunamadı: " + x)
+
+
+def fon_incele(kod):
+    ham = tefas("fonFiyatBilgiGetir", {"fonKodu": kod, "dil": "TR", "periyod": "12"})
+    seri = {tarih(r.get("tarih") or r.get("date")): float(r["fiyat"]) for r in kayitlar(ham, "fiyat")
+            if float(r["fiyat"]) > 0}
+    if len(seri) < 20:
+        raise ValueError(f"yetersiz fon verisi, yanıt: {json.dumps(ham)[:300]}")
+    gun = sorted(seri)
+    k = [seri[g] for g in gun]
+    ad = kod
+    try:
+        time.sleep(1)
+        bilgi = tefas("fonBilgiGetir", {"fonKodu": kod, "dil": "TR"})
+        for alan in ("fonUnvan", "unvan", "name", "fonAdi"):
+            bulunan = next(kayitlar(bilgi, alan), None)
+            if bulunan:
+                ad = str(bulunan[alan])
+                break
+    except Exception as hata:
+        print(f"{kod} adı alınamadı: {hata}")
+    return dict(kod=kod, ad=ad, fon=True, grup="Fon", birim="TRY", gun=gun[-1], fiyat=k[-1],
+                get=getiriler(gun, k), destek=[], direnc=[], uyari=[],
+                mum=[[g, seri[g], seri[g], seri[g], seri[g], 0] for g in gun])
+
+
+def fonlari_topla():
+    fonlar, hatalar = [], []
+    for kod in FONLAR:
+        try:
+            fonlar.append(fon_incele(kod))
+        except Exception as hata:
+            hatalar.append(kod)
+            print(f"Fon {kod} alınamadı: {str(hata)[:400]}")
+            if len(hatalar) >= 3 and not fonlar:  # kaynak kapalıysa ısrar etme
+                hatalar += FONLAR[len(hatalar):]
+                break
+        time.sleep(1)
+    return fonlar, hatalar
 
 
 def kucult(s):
@@ -212,7 +311,7 @@ def incele(sembol, ad, grup, endeks_harita, kiyas):
     r = lambda x: float(f"{x:.6g}")
     return dict(kod=kod, ad=ad, grup=grup, birim=birim, destek=destek, direnc=direnc, gun=gun[i], fiyat=r(k[i]), gunluk=round(degisim, 2),
                 ay=round((k[i] / k[i - 21] - 1) * 100, 1), puan=p, fark=p - onceki, onceki=onceki,
-                nedenler=nedenler, uyari=uyari, stop=r(max(k[i] - 2 * atr, 0)),
+                nedenler=nedenler, uyari=uyari, get=getiriler(gun, k), stop=r(max(k[i] - 2 * atr, 0)),
                 mum=[[x[0], r(x[5]), r(x[1]), r(x[2]), r(x[3]), int(x[4])] for x in v[-260:]],
                 ust50=k[i] > sum(k[-50:]) / 50, haber=h,
                 karne=ozet([x for x in karne if x[0] >= GUCLU])), karne
@@ -249,7 +348,8 @@ def topla():
     karne = {g: dict(guclu=ozet([x for x in o if x[0] >= GUCLU]), zayif=ozet([x for x in o if x[0] < ZAYIF]),
                      hepsi=ozet(o), kiyas=KIYAS.get(g, ("", ""))[1])
              for g, o in ornekler.items() if o and g != "Endeks"}
-    return dict(zaman=datetime.now(TR).strftime("%d.%m.%Y %H:%M"), ufuk=UFUK, guclu=GUCLU, zayif=ZAYIF,
+    fonlar, fon_hata = fonlari_topla()
+    return dict(fonlar=fonlar, fon_hata=fon_hata, zaman=datetime.now(TR).strftime("%d.%m.%Y %H:%M"), ufuk=UFUK, guclu=GUCLU, zayif=ZAYIF,
                 gruplar=list(GRUPLAR), karne=karne, hisseler=hisseler, hatalar=hatalar)
 
 
@@ -260,6 +360,8 @@ def main():
     (KLASOR / "rapor.html").write_text(sablon.replace("/*VERI*/null", gomulu), encoding="utf-8")
     haberli = sum(bool(x["haber"]) for x in veri["hisseler"])
     print(f"Araç: {len(veri['hisseler'])}, haberi gelen: {haberli}, alınamayan: {veri['hatalar']}")
+    print(f"Fon: {len(veri['fonlar'])}, alınamayan: {veri['fon_hata']}")
+    print("Fon örnek:", [(f["kod"], f["ad"][:40], f["gun"], f["get"]) for f in veri["fonlar"][:3]])
     print("Boyut KB:", (KLASOR / "rapor.html").stat().st_size // 1024)
     print("Karne:", {g: (k["guclu"]["oran"], k["guclu"]["ort"], k["hepsi"]["oran"], k["hepsi"]["ort"]) for g, k in veri["karne"].items()})
 
