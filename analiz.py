@@ -168,18 +168,23 @@ def fon_incele(kod):
 
 
 def fonlari_topla():
-    fonlar, hatalar = [], []
-    for kod in FONLAR:
-        try:
-            fonlar.append(fon_incele(kod))
-        except Exception as hata:
-            hatalar.append(kod)
-            print(f"Fon {kod} alınamadı: {str(hata)[:400]}")
-            if len(hatalar) >= 3 and not fonlar:  # kaynak kapalıysa ısrar etme
-                hatalar += FONLAR[len(hatalar):]
-                break
-        time.sleep(1)
-    return fonlar, hatalar
+    bulunan, kalan = {}, list(FONLAR)
+    for tur in range(2):  # TEFAS yavaşlarsa kalanlar bir kez daha denenir
+        hatalar = []
+        for kod in kalan:
+            try:
+                bulunan[kod] = fon_incele(kod)
+            except Exception as hata:
+                hatalar.append(kod)
+                print(f"Fon {kod} alınamadı: {str(hata)[-200:]}")
+                if len(hatalar) >= 3 and not bulunan:  # kaynak kapalıysa ısrar etme
+                    return [], list(FONLAR)
+            time.sleep(3)
+        kalan = hatalar
+        if not kalan or tur:
+            break
+        time.sleep(60)
+    return [bulunan[k] for k in FONLAR if k in bulunan], kalan
 
 
 def kucult(s):
