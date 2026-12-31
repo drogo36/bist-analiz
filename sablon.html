@@ -4,7 +4,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pusula">
 <meta name="theme-color" content="#0b0f17">
-<title>BIST Pusula</title>
+<title>Pusula Global</title>
 <style>
 :root{--bg:#0b0f17;--kart:#141a26;--cizgi:#232c3d;--yazi:#eef2f8;--soluk:#8b96a9;--yesil:#35d399;--kirmizi:#fb7185;--sari:#fbbf24;--mavi:#60a5fa}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--yazi);font:15px/1.55 -apple-system,system-ui,sans-serif}
@@ -24,98 +24,163 @@ input,select,.dugme{width:100%;background:#0b0f17;border:1px solid var(--cizgi);
 .dugme{background:var(--mavi);color:#06101f;font-weight:700;border:0;cursor:pointer}
 a{color:var(--mavi);text-decoration:none}li{margin:8px 0}ul{padding-left:18px}svg{display:block;width:100%}
 dialog{background:var(--bg);color:var(--yazi);border:1px solid var(--cizgi);border-radius:20px;width:min(700px,94vw);max-height:90vh;padding:18px}
+.cipler{display:flex;gap:6px;overflow-x:auto;padding:8px 0}.cipler button{background:var(--kart);border:1px solid var(--cizgi);color:var(--soluk);border-radius:20px;padding:6px 13px;font:inherit;font-size:13px;white-space:nowrap}
+.cipler button.aktif{background:var(--mavi);color:#06101f;border-color:var(--mavi)}
+canvas{width:100%;height:340px;touch-action:pan-y;background:#0f1420;border-radius:14px;display:block}#bilgi{min-height:40px;font-size:12px}
 dialog::backdrop{background:#000b}
 </style></head><body><main id="ana"></main><dialog id="detay"></dialog><nav id="alt"></nav>
 <script>
 const V=/*VERI*/null;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const tl=x=>x.toLocaleString('tr-TR',{maximumFractionDigits:2});
+const tl=x=>x.toLocaleString('tr-TR',{maximumFractionDigits:Math.abs(x)<10?4:2});
+const pb=h=>h.grup==='Endeks'?'':' '+esc(h.birim==='TRY'?'TL':h.birim);
+let grup='Tümü';
+const secim=()=>V.hisseler.filter(h=>grup==='Tümü'||h.grup===grup);
+const cipler=()=>`<div class="cipler">${['Tümü',...V.gruplar].map(g=>`<button data-grup="${g}" class="${g===grup?'aktif':''}">${g}</button>`).join('')}</div>`;
 const yz=x=>`<span class="${x>=0?'g':'k'}">%${x>0?'+':''}${tl(x)}</span>`;
 const sinif=p=>p>=V.guclu?'g':p<V.zayif?'k':'s';
 const bul=k=>V.hisseler.find(x=>x.kod===k);
 let portfoy=[];try{portfoy=JSON.parse(localStorage.getItem('portfoy'))||[]}catch(e){}
 const kaydet=()=>{try{localStorage.setItem('portfoy',JSON.stringify(portfoy))}catch(e){}};
 
-const satir=(h,alt)=>`<button class="kart satir" data-kod="${h.kod}">
-<div class="puan ${sinif(h.puan)}">${h.puan}</div><div><b>${h.kod}</b><div class="soluk">${esc(alt??h.ad)}</div></div>
-<div class="sag">${tl(h.fiyat)} TL<br>${yz(h.gunluk)}</div></button>`;
+const satir=(h,alt)=>`<button class="kart satir" data-kod="${esc(h.kod)}">
+<div class="puan ${sinif(h.puan)}">${h.puan}</div><div><b>${esc(h.kod)}</b><div class="soluk">${esc(alt??h.ad)}</div></div>
+<div class="sag">${tl(h.fiyat)}${pb(h)}<br>${yz(h.gunluk)}</div></button>`;
 
-function karneMetni(){
- const g=V.karne.guclu,t=V.karne.hepsi;
- if(!g.n)return'Karne için yeterli örnek yok.';
- return g.ort>t.ort&&g.oran>t.oran
-  ?'Geçmişte güçlü puanlı hisseler ortalamadan iyi gitmiş. Gelecek için garanti değil.'
-  :'Geçmişte güçlü puan belirgin bir üstünlük sağlamamış. Bu puana bakarak para koyma.';
+function karneMetni(k){
+ const g=k.guclu,t=k.hepsi;
+ if(!g.n)return'Yeterli örnek yok.';
+ return g.ort>t.ort&&g.oran>t.oran?'Geçmişte güçlü puan ortalamadan iyi sonuç vermiş. Gelecek için garanti değil.'
+  :'Güçlü puan belirgin üstünlük sağlamamış. Buna bakarak para koyma.';
 }
 function bugun(){
- const e=V.endeks,H=V.hisseler;
+ const H=secim();
  const yeni=H.filter(h=>h.puan>=V.guclu&&h.onceki<V.guclu),dusen=H.filter(h=>h.puan<V.zayif&&h.onceki>=V.zayif),dikkat=H.filter(h=>h.uyari.length);
- const liste=(a,f)=>a.length?a.map(h=>satir(h,f&&f(h))).join(''):'<p class="soluk">Bugün yok.</p>';
- return `<h1>BIST Pusula</h1><div class="soluk">${V.zaman} güncellendi · fiyatlar ${H[0].gun.split('-').reverse().join('.')} kapanışı</div>
-<div class="iki" style="margin-top:16px"><div class="kart"><div class="soluk">BIST 100</div><div class="buyuk">${tl(e.deger)}</div>${yz(e.gunluk)}</div>
-<div class="kart"><div class="soluk">Piyasa rüzgarı</div><div class="buyuk ${e.yukari?'g':'k'}">${e.yukari?'Arkadan':'Karşıdan'}</div>Hisselerin %${e.genislik}'i yükseliş bölgesinde</div></div>
-<div class="kart"><b>Puana ne kadar güvenmeli?</b><div>${karneMetni()}</div></div>
-<h2>Bugün güçlüye dönenler</h2>${liste(yeni)}
-<h2>Bugün zayıflayanlar</h2>${liste(dusen)}
-<h2>Dikkat isteyenler</h2>${liste(dikkat,h=>h.uyari.join(' · '))}
-<h2>En güçlü 5</h2>${liste(H.slice(0,5))}`;
+ const liste=(a,f)=>a.length?a.slice(0,12).map(h=>satir(h,f&&f(h))).join(''):'<p class="soluk">Bugün yok.</p>';
+ const endeks=V.hisseler.filter(h=>h.grup==='Endeks').sort((a,b)=>V.hisseler.indexOf(a)-V.hisseler.indexOf(b));
+ const yukari=H.length?Math.round(100*H.filter(h=>h.ust50).length/H.length):0;
+ return `<h1>Pusula Global</h1><div class="soluk">${V.zaman} güncellendi · gün sonu verisi</div>
+<div class="cipler">${endeks.map(h=>`<button data-kod="${esc(h.kod)}">${esc(h.ad)} ${yz(h.gunluk)}</button>`).join('')}</div>${cipler()}
+<div class="kart"><div class="soluk">Piyasa rüzgarı (${grup})</div><div class="buyuk ${yukari>=50?'g':'k'}">%${yukari}</div>50 günlük ortalamasının üstünde</div>
+<h2>Güçlüye dönenler</h2>${liste(yeni)}<h2>Zayıflayanlar</h2>${liste(dusen)}
+<h2>Dikkat isteyenler</h2>${liste(dikkat,h=>h.uyari.join(' · '))}<h2>En güçlü 5</h2>${liste(H.slice(0,5))}`;
 }
+const suz=q=>{q=q.toLocaleLowerCase('tr');return secim().filter(h=>(h.kod+' '+h.ad).toLocaleLowerCase('tr').includes(q)||(h.kod+' '+h.ad).toLowerCase().includes(q)).map(h=>satir(h)).join('')};
 function tumu(){
- return `<h1>Tüm hisseler</h1><input id="ara" placeholder="Kod veya şirket ara" autocomplete="off"><div id="liste">${V.hisseler.map(h=>satir(h)).join('')}</div>
+ return `<h1>Piyasalar</h1>${cipler()}<input id="ara" placeholder="Kod veya ad ara" autocomplete="off"><div id="liste">${suz('')}</div>
  ${V.hatalar.length?`<p class="k">Alınamayan: ${esc(V.hatalar.join(', '))}</p>`:''}`;
 }
 function portfoyum(){
- let maliyet=0,deger=0;
+ const top={};
  const kartlar=portfoy.map((p,i)=>{const h=bul(p.kod);if(!h)return`<div class="kart">${esc(p.kod)}: bugün veri yok <button class="dugme" data-sil="${i}">Sil</button></div>`;
-  const m=p.adet*p.alis,d=p.adet*h.fiyat;maliyet+=m;deger+=d;
+  const m=p.adet*p.alis,d=p.adet*h.fiyat,t=top[h.birim]||(top[h.birim]=[0,0]);t[0]+=m;t[1]+=d;
   const not=h.puan<V.zayif?'Zayıflamış, gözden geçir':h.fiyat<p.alis*0.92?'Alışının %8 altında':h.puan>=V.guclu?'Güç sürüyor':'Nötr, izle';
-  return satir(h,`${p.adet} adet · alış ${tl(p.alis)} · ${not}`)+`<div class="soluk">Kâr/zarar: ${tl(d-m)} TL (${yz((d/m-1)*100)}) · örnek zarar-durdur: ${tl(h.stop)} TL · <a href="#" data-sil="${i}">sil</a></div>`}).join('');
+  return satir(h,`${p.adet} adet · alış ${tl(p.alis)} · ${not}`)+`<div class="soluk">Kâr/zarar: ${tl(d-m)}${pb(h)} (${yz((d/m-1)*100)}) · örnek zarar-durdur: ${tl(h.stop)}${pb(h)} · <a href="#" data-sil="${i}">sil</a></div>`}).join('');
  return `<h1>Portföyüm</h1><div class="soluk">Yalnızca bu cihazda saklanır, internete gönderilmez.</div>
- ${maliyet?`<div class="kart"><div class="soluk">Toplam değer</div><div class="buyuk">${tl(deger)} TL</div>${tl(deger-maliyet)} TL (${yz((deger/maliyet-1)*100)})</div>`:''}
- ${kartlar}<form class="kart" id="ekle"><b>Hisse ekle</b><select name="kod">${V.hisseler.map(h=>h.kod).sort().map(k=>`<option>${k}</option>`).join('')}</select>
- <input name="adet" type="number" min="0.0001" step="any" required placeholder="Adet"><input name="alis" type="number" min="0.0001" step="any" required placeholder="Alış fiyatı (TL)"><button class="dugme">Ekle</button></form>`;
+ ${Object.entries(top).map(([b,[m,d]])=>`<div class="kart"><div class="soluk">Toplam değer (${esc(b)})</div><div class="buyuk">${tl(d)}</div>${tl(d-m)} (${yz((d/m-1)*100)})</div>`).join('')}
+ ${kartlar}<form class="kart" id="ekle"><b>Hisse ekle</b><select name="kod">${V.hisseler.filter(h=>h.grup!=='Endeks').map(h=>h.kod).sort().map(k=>`<option>${esc(k)}</option>`).join('')}</select>
+ <input name="adet" type="number" min="0.0001" step="any" required placeholder="Adet"><input name="alis" type="number" min="0.0001" step="any" required placeholder="Alış fiyatı (aracın para biriminde)"><button class="dugme">Ekle</button></form>`;
 }
 function karne(){
- const s=(ad,x)=>`<div class="kart"><b>${ad}</b>${x.n?`<div class="buyuk">%${x.oran}</div>oranında BIST 100'ü geçti<br>Ortalama fark: ${yz(x.ort)}<div class="soluk">${x.n} örnek</div>`:'<p>Örnek yok.</p>'}</div>`;
- return `<h1>Karne</h1><p>Puan geçmişte yüksekken, sonraki ${V.ufuk} işlem gününde ne oldu?</p>
- ${s('Güçlü puan ('+V.guclu+' ve üstü)',V.karne.guclu)}${s('Zayıf puan ('+V.zayif+' altı)',V.karne.zayif)}${s('Herhangi bir gün (kıyas)',V.karne.hepsi)}
- <div class="kart">${karneMetni()}</div><p class="soluk">Son 2 yılın fiyatlarıyla hesaplanan geriye dönük testtir. Komisyon ve vergi dahil değil. Örnekler üst üste biner ve liste bugünün büyük şirketlerinden seçildiği için sonuç olduğundan iyi görünebilir. Haberler puana katılmaz.</p>`;
+ return `<h1>Karne</h1><p>Puan güçlüyken (${V.guclu}+) sonraki ${V.ufuk} işlem gününde ne oldu?</p>`+Object.entries(V.karne).map(([g,k])=>{
+  const ne=k.kiyas?k.kiyas+' endeksini geçti':'fiyat yükseldi';
+  return `<div class="kart"><b>${g}</b>${k.guclu.n?`<div class="buyuk">%${k.guclu.oran}</div>örnekte ${ne} · ortalama ${yz(k.guclu.ort)}<div class="soluk">Herhangi bir gün: %${k.hepsi.oran} · ${yz(k.hepsi.ort)}</div>`:''}<p>${karneMetni(k)}</p></div>`}).join('')
+ +'<p class="soluk">Geriye dönük testtir; komisyon ve vergi dahil değil, örnekler üst üste biner, liste bugünün büyük isimlerinden seçildi.</p>';
 }
-function grafik(s){
- const a=Math.min(...s),b=Math.max(...s),n=s.map((y,i)=>`${(i/(s.length-1)*600).toFixed(1)},${(150-(y-a)/(b-a||1)*140).toFixed(1)}`).join(' ');
- return `<svg viewBox="0 0 600 160"><polyline fill="none" stroke="${s.at(-1)>=s[0]?'#35d399':'#fb7185'}" stroke-width="3" points="${n}"/></svg><div class="soluk">Son 90 gün · en düşük ${tl(a)} · en yüksek ${tl(b)}</div>`;
+const G={n:120,son:0,bb:true,ort:false,sd:true,imlec:null,oynat:0,h:null};
+function durdur(){cancelAnimationFrame(G.oynat);G.oynat=0}
+function ortalama(m,n){let t=0;return m.map((x,i)=>{t+=x[4];if(i>=n)t-=m[i-n][4];return i>=n-1?t/n:null})}
+function bant(m){const o=ortalama(m,20);return m.map((x,i)=>{if(o[i]===null)return null;let s=0;for(let j=i-19;j<=i;j++)s+=(m[j][4]-o[i])**2;s=Math.sqrt(s/20);return[o[i]-2*s,o[i],o[i]+2*s]})}
+function ciz_grafik(){
+ const c=$('#tuval');if(!c)return;const h=G.h,m=h.mum,r=devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;
+ c.width=W*r;c.height=H*r;const x=c.getContext('2d');x.scale(r,r);x.font='10px system-ui';
+ const son=Math.round(G.son),bas=Math.max(0,son-G.n),gor=m.slice(bas,son),B=bant(m),o20=ortalama(m,20),o50=ortalama(m,50);
+ if(!gor.length)return;
+ let alt=Math.min(...gor.map(v=>v[3])),ust=Math.max(...gor.map(v=>v[2]));
+ if(G.bb)for(let i=bas;i<son;i++)if(B[i]){alt=Math.min(alt,B[i][0]);ust=Math.max(ust,B[i][2])}
+ const pay=(ust-alt)*.05||1;alt-=pay;ust+=pay;
+ const sag=W-58,yuk=H-62,dx=sag/gor.length,X=i=>(i-bas+.5)*dx,Y=f=>6+(ust-f)/(ust-alt)*(yuk-6);
+ x.strokeStyle='#1d2535';x.fillStyle='#8b96a9';x.lineWidth=1;
+ for(let j=0;j<=4;j++){const f=alt+(ust-alt)*j/4;x.beginPath();x.moveTo(0,Y(f));x.lineTo(sag,Y(f));x.stroke();x.fillText(tl(f),sag+4,Y(f)+3)}
+ const cizgi=(dizi,renk)=>{x.strokeStyle=renk;x.lineWidth=1.3;x.beginPath();let ilk=true;for(let i=bas;i<son;i++){if(dizi[i]==null)continue;ilk?x.moveTo(X(i),Y(dizi[i])):x.lineTo(X(i),Y(dizi[i]));ilk=false}x.stroke()};
+ if(G.bb){x.fillStyle='rgba(96,165,250,.10)';x.beginPath();const d=[];for(let i=bas;i<son;i++)if(B[i])d.push(i);
+  d.forEach((i,j)=>j?x.lineTo(X(i),Y(B[i][2])):x.moveTo(X(i),Y(B[i][2])));[...d].reverse().forEach(i=>x.lineTo(X(i),Y(B[i][0])));x.fill();
+  cizgi(B.map(b=>b&&b[2]),'#60a5fa');cizgi(B.map(b=>b&&b[1]),'#3b5b86');cizgi(B.map(b=>b&&b[0]),'#60a5fa')}
+ if(G.ort){cizgi(o20,'#fbbf24');cizgi(o50,'#c084fc')}
+ const hm=Math.max(...gor.map(v=>v[5]))||1;
+ gor.forEach((v,j)=>{const i=bas+j,renk=v[4]>=v[1]?'#35d399':'#fb7185';x.strokeStyle=x.fillStyle=renk;x.lineWidth=1;
+  x.beginPath();x.moveTo(X(i),Y(v[2]));x.lineTo(X(i),Y(v[3]));x.stroke();
+  x.fillRect(X(i)-dx*.35,Math.min(Y(v[1]),Y(v[4])),Math.max(1,dx*.7),Math.max(1,Math.abs(Y(v[1])-Y(v[4]))));
+  x.globalAlpha=.35;x.fillRect(X(i)-dx*.35,H-14-v[5]/hm*40,Math.max(1,dx*.7),v[5]/hm*40);x.globalAlpha=1});
+ /* destek ve direnç bugünkü veriden hesaplanır; yalnızca son güne bakarken gösterilir */
+ if(G.sd&&son===m.length&&!G.oynat)for(const[dizi,renk,ad]of[[h.destek,'#35d399','Destek'],[h.direnc,'#fb7185','Direnç']])
+  for(const[f,n]of dizi){if(f<alt||f>ust)continue;x.strokeStyle=x.fillStyle=renk;x.setLineDash([5,4]);x.beginPath();x.moveTo(0,Y(f));x.lineTo(sag,Y(f));x.stroke();x.setLineDash([]);x.fillText(`${ad} ${tl(f)} (${n})`,4,Y(f)-3)}
+ x.fillStyle='#8b96a9';const tarih=d=>d.split('-').reverse().join('.');
+ x.fillText(tarih(gor[0][0]),2,H-3);x.fillText(tarih(gor.at(-1)[0]),sag-52,H-3);
+ let k=son-1;if(G.imlec!==null){k=Math.min(son-1,bas+Math.floor(G.imlec/dx));x.strokeStyle='#8b96a9';x.beginPath();x.moveTo(X(k),0);x.lineTo(X(k),H-14);x.stroke()}
+ const v=m[k];$('#bilgi').innerHTML=`<b>${tarih(v[0])}</b> · Açılış ${tl(v[1])} · Yüksek ${tl(v[2])} · Düşük ${tl(v[3])} · Kapanış ${tl(v[4])}${B[k]?`<br>Bollinger: ${tl(B[k][0])} – ${tl(B[k][2])}`:''}`;
+}
+function oynat(){
+ durdur();const m=G.h.mum.length;G.imlec=null;G.son=Math.max(20,m-G.n);let once=0;
+ const adim=t=>{if(!$('#tuval'))return durdur();if(t-once>40){once=t;G.son++;}if(G.son>=m){G.son=m;G.oynat=0;ciz_grafik();return}ciz_grafik();G.oynat=requestAnimationFrame(adim)};
+ G.oynat=requestAnimationFrame(adim);
+}
+function dugmeler(){
+ $('#araclar').innerHTML=[['1A',22],['3A',63],['6A',126],['1Y',252]].map(([a,n])=>`<button data-n="${n}" class="${G.n===n?'aktif':''}">${a}</button>`).join('')
+ +[['bb','Bollinger'],['sd','Destek/Direnç'],['ort','Ortalamalar']].map(([k,a])=>`<button data-ac="${k}" class="${G[k]?'aktif':''}">${a}</button>`).join('')+'<button data-oynat="1">▶ Oynat</button>';
+}
+function grafik_baglan(h){
+ Object.assign(G,{h,n:126,son:h.mum.length,imlec:null});dugmeler();const c=$('#tuval');
+ const p=new Map();let bx=0,bs=0,aralik=0;
+ const sinirla=()=>{const m=h.mum.length;G.son=Math.min(m,Math.max(Math.min(m,G.n),G.son))};
+ const yakinlas=k=>{G.n=Math.round(Math.min(h.mum.length,Math.max(20,G.n*k)));sinirla();dugmeler();ciz_grafik()};
+ c.onpointerdown=e=>{durdur();c.setPointerCapture(e.pointerId);p.set(e.pointerId,e.offsetX);bx=e.offsetX;bs=G.son;aralik=0;G.imlec=e.offsetX;ciz_grafik()};
+ c.onpointermove=e=>{if(!p.has(e.pointerId)){if(e.pointerType==='mouse'){G.imlec=e.offsetX;ciz_grafik()}return}
+  p.set(e.pointerId,e.offsetX);
+  if(p.size===2){const[a,b]=[...p.values()],d=Math.abs(a-b)||1;if(aralik)yakinlas(aralik/d);aralik=d;G.imlec=null;return}
+  G.imlec=e.offsetX;G.son=bs-(e.offsetX-bx)/(c.clientWidth/G.n);sinirla();ciz_grafik()};
+ c.onpointerup=c.onpointercancel=e=>{p.delete(e.pointerId);aralik=0};
+ c.onwheel=e=>{e.preventDefault();yakinlas(e.deltaY>0?1.15:.87)};
+ $('#araclar').onclick=e=>{const b=e.target.closest('button');if(!b)return;durdur();const d=b.dataset;
+  if(d.n){G.n=+d.n;G.son=h.mum.length}if(d.ac)G[d.ac]=!G[d.ac];dugmeler();d.oynat?oynat():ciz_grafik()};
 }
 function ac(kod){
- const h=bul(kod),d=$('#detay');
+ durdur();const h=bul(kod),d=$('#detay'),kripto=h.grup==='Kripto';
+ const sev=(a,ad)=>a.length?a.map(([f,n])=>`<span class="etiket">${ad} ${tl(f)} · ${n} temas</span>`).join(''):`<span class="etiket">Yakında ${ad.toLowerCase()} yok</span>`;
  const haber=h.haber===null?'<p class="k">Haberler indirilemedi.</p>':!h.haber.length?'<p>Son 7 günde haber yok.</p>':
   `<ul>${h.haber.map(n=>`<li><span class="${n.s>0?'g':n.s<0?'k':'soluk'}">●</span> <a href="${esc(n.l)}" target="_blank" rel="noopener">${esc(n.b)}</a> <span class="soluk">${n.t}</span></li>`).join('')}</ul>`;
- d.innerHTML=`<button class="dugme" id="kapat">Kapat</button><h1>${h.kod} <span class="${sinif(h.puan)}">${h.puan}/100</span></h1>
- <div class="soluk">${esc(h.ad)} · ${tl(h.fiyat)} TL · 1 ay ${yz(h.ay)}</div>${grafik(h.seri)}
+ d.innerHTML=`<button class="dugme" id="kapat">Kapat</button><h1>${esc(h.kod)} <span class="${sinif(h.puan)}">${h.puan}/100</span></h1>
+ <div class="soluk">${esc(h.ad)} · ${tl(h.fiyat)}${pb(h)} · 1 ay ${yz(h.ay)}</div>
+ <div class="cipler" id="araclar"></div><canvas id="tuval"></canvas><div id="bilgi"></div><div class="soluk">Sürükle: geçmişe git · iki parmak: yakınlaştır</div>
+ <div>${sev(h.destek,'Destek')}${sev(h.direnc,'Direnç')}</div>
  <div>${h.uyari.map(u=>`<span class="etiket s">${esc(u)}</span>`).join('')}</div>
  <h2>Puan neden böyle?</h2>${h.nedenler.map(n=>`<div><span class="${n[0]?'g':'k'}">${n[0]?'✓':'✕'}</span> ${esc(n[1])}</div>`).join('')}
- <h2>Bu hissenin karnesi</h2><p>${h.karne.n?`Puan güçlüyken ${V.ufuk} gün sonra ${h.karne.n} örneğin %${h.karne.oran}'inde BIST 100'ü geçti.`:'Yeterli örnek yok.'}</p>
- <h2>Kaç adet alırsam ne kaybederim?</h2><div class="soluk">Örnek zarar-durdur: ${tl(h.stop)} TL (günlük oynaklığın 2 katı aşağısı). Fiyat boşlukla açılırsa kayıp daha büyük olabilir.</div>
- <input id="para" type="number" min="0" placeholder="Toplam paran (TL)"><input id="risk" type="number" min="0.1" step="0.1" value="1" placeholder="Göze aldığın kayıp (%)"><div id="sonuc"></div>
+ <h2>Karnesi</h2><p>${h.karne.n?`Puan güçlüyken ${V.ufuk} gün sonra ${h.karne.n} örneğin %${h.karne.oran}'inde ${V.karne[h.grup]?.kiyas?'endeksini geçti':'yükseldi'}.`:'Yeterli örnek yok.'}</p>
+ <h2>Kaç adet alırsam ne kaybederim?</h2><div class="soluk">Örnek zarar-durdur: ${tl(h.stop)}${pb(h)} (günlük oynaklığın 2 katı aşağısı). Fiyat boşlukla açılırsa kayıp daha büyük olabilir.</div>
+ <input id="para" type="number" min="0" placeholder="Toplam paran (aracın para biriminde)"><input id="risk" type="number" min="0.1" step="0.1" value="1" placeholder="Göze aldığın kayıp (%)"><div id="sonuc"></div>
  <h2>Haberler</h2>${haber}`;
- d.showModal();d.scrollTop=0;
+ if(h.grup==='Endeks'||h.grup==='Döviz'){$('#para').closest('dialog').querySelectorAll('#para,#risk,#sonuc').forEach(x=>x.hidden=true)}
+ if(!d.open)d.showModal();d.scrollTop=0;grafik_baglan(h);oynat();
  $('#kapat').onclick=()=>d.close();
  $('#para').oninput=$('#risk').oninput=()=>{const p=+$('#para').value,r=+$('#risk').value,f=h.fiyat-h.stop;
-  const n=f>0?Math.max(0,Math.floor(Math.min(p*r/100/f,p/h.fiyat))):0;
-  $('#sonuc').innerHTML=p>0&&r>0?`En fazla <b>${n} adet</b> (${tl(n*h.fiyat)} TL). Zarar-durdur çalışırsa yaklaşık kayıp ${tl(n*f)} TL.`:''};
+  const n=f>0?Math.max(0,Math.floor(Math.min(p*r/100/f,p/h.fiyat)*(kripto?1e4:1))/(kripto?1e4:1)):0;
+  $('#sonuc').innerHTML=p>0&&r>0?`En fazla <b>${tl(n)} adet</b> (${tl(n*h.fiyat)}${pb(h)}). Zarar-durdur çalışırsa yaklaşık kayıp ${tl(n*f)}${pb(h)}.`:''};
 }
-const SAYFA={'Bugün':bugun,'Hisseler':tumu,'Portföyüm':portfoyum,'Karne':karne};let secili='Bugün';
+const SAYFA={'Bugün':bugun,'Piyasalar':tumu,'Portföyüm':portfoyum,'Karne':karne};let secili='Bugün';
 function ciz(){
  $('#ana').innerHTML=SAYFA[secili]()+'<p class="soluk">Yatırım tavsiyesi değildir. Karar ve sorumluluk sana aittir.</p>';
  $('#alt').innerHTML=Object.keys(SAYFA).map(s=>`<button class="${s===secili?'aktif':''}" data-sayfa="${s}">${s}</button>`).join('');
- const a=$('#ara');if(a)a.oninput=()=>{const q=a.value.toLocaleLowerCase('tr');$('#liste').innerHTML=V.hisseler.filter(h=>(h.kod+' '+h.ad).toLocaleLowerCase('tr').includes(q)||h.kod.toLowerCase().includes(a.value.toLowerCase())).map(h=>satir(h)).join('')};
+ const a=$('#ara');if(a)a.oninput=()=>$('#liste').innerHTML=suz(a.value);
  const f=$('#ekle');if(f)f.onsubmit=e=>{e.preventDefault();const d=new FormData(f);portfoy.push({kod:d.get('kod'),adet:+d.get('adet'),alis:+d.get('alis')});kaydet();ciz()};
 }
 document.addEventListener('click',e=>{
- const s=e.target.closest('[data-sayfa]'),k=e.target.closest('[data-kod]'),x=e.target.closest('[data-sil]');
+ const s=e.target.closest('[data-sayfa]'),k=e.target.closest('[data-kod]'),x=e.target.closest('[data-sil]'),g=e.target.closest('[data-grup]');
+ if(g){grup=g.dataset.grup;ciz();return}
  if(x){e.preventDefault();portfoy.splice(+x.dataset.sil,1);kaydet();ciz()}
  else if(s){secili=s.dataset.sayfa;ciz();scrollTo(0,0)}
  else if(k)ac(k.dataset.kod);
 });
+$('#detay').addEventListener('close',durdur);
 ciz();
 </script></body></html>

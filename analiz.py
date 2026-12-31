@@ -9,8 +9,8 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import quote
 
-# Hisse eklemek için: "KOD": "Haberlerde aranacak ad",
-HISSELER = {
+# Eklemek için ilgili gruba "Yahoo sembolü": "Ad" yaz.
+BIST = {
     "AKBNK": "Akbank", "ARCLK": "Arçelik", "ASELS": "Aselsan", "BIMAS": "BİM Mağazalar",
     "DOHOL": "Doğan Holding", "EKGYO": "Emlak Konut", "ENKAI": "Enka İnşaat", "EREGL": "Erdemir",
     "FROTO": "Ford Otosan", "GARAN": "Garanti BBVA", "HALKB": "Halkbank", "ISCTR": "İş Bankası",
@@ -20,6 +20,30 @@ HISSELER = {
     "TOASO": "Tofaş", "TTKOM": "Türk Telekom", "TUPRS": "Tüpraş", "ULKER": "Ülker",
     "VAKBN": "VakıfBank", "YKBNK": "Yapı Kredi",
 }
+GRUPLAR = {
+    "BIST": {k + ".IS": v for k, v in BIST.items()},
+    "ABD": {"AAPL": "Apple", "MSFT": "Microsoft", "NVDA": "Nvidia", "GOOGL": "Alphabet", "AMZN": "Amazon",
+            "META": "Meta", "TSLA": "Tesla", "AVGO": "Broadcom", "AMD": "AMD", "NFLX": "Netflix",
+            "INTC": "Intel", "ORCL": "Oracle", "CRM": "Salesforce", "ADBE": "Adobe", "JPM": "JPMorgan",
+            "BAC": "Bank of America", "V": "Visa", "MA": "Mastercard", "BRK-B": "Berkshire Hathaway",
+            "XOM": "ExxonMobil", "CVX": "Chevron", "JNJ": "Johnson & Johnson", "PFE": "Pfizer",
+            "LLY": "Eli Lilly", "KO": "Coca-Cola", "PEP": "PepsiCo", "MCD": "McDonald's",
+            "WMT": "Walmart", "COST": "Costco", "DIS": "Disney", "BA": "Boeing"},
+    "Avrupa": {"ASML.AS": "ASML", "SAP.DE": "SAP", "SIE.DE": "Siemens", "VOW3.DE": "Volkswagen",
+               "BMW.DE": "BMW", "MC.PA": "LVMH", "AIR.PA": "Airbus", "TTE.PA": "TotalEnergies",
+               "NESN.SW": "Nestle", "NOVO-B.CO": "Novo Nordisk", "SHEL.L": "Shell", "AZN.L": "AstraZeneca"},
+    "Asya": {"TSM": "TSMC", "7203.T": "Toyota", "6758.T": "Sony", "005930.KS": "Samsung",
+             "0700.HK": "Tencent", "9988.HK": "Alibaba"},
+    "Endeks": {"XU100.IS": "BIST 100", "^GSPC": "S&P 500", "^IXIC": "Nasdaq", "^DJI": "Dow Jones",
+               "^GDAXI": "DAX", "^FTSE": "FTSE 100", "^FCHI": "CAC 40", "^STOXX50E": "Euro Stoxx 50",
+               "^N225": "Nikkei 225", "^HSI": "Hang Seng"},
+    "Emtia": {"GC=F": "Ons altın", "SI=F": "Gümüş", "BZ=F": "Brent petrol", "CL=F": "WTI petrol",
+              "NG=F": "Doğal gaz", "HG=F": "Bakır", "ZW=F": "Buğday"},
+    "Döviz": {"TRY=X": "Dolar/TL", "EURTRY=X": "Euro/TL", "GBPTRY=X": "Sterlin/TL", "EURUSD=X": "Euro/Dolar"},
+    "Kripto": {"BTC-USD": "Bitcoin", "ETH-USD": "Ethereum", "SOL-USD": "Solana", "BNB-USD": "BNB",
+               "XRP-USD": "XRP"},
+}
+KIYAS = {"BIST": ("XU100.IS", "BIST 100"), "ABD": ("^GSPC", "S&P 500")}
 UFUK = 10          # karne: kaç işlem günü sonrası ölçülür
 GUCLU, ZAYIF = 70, 45
 TR = timezone(timedelta(hours=3))
@@ -42,15 +66,21 @@ def indir(url):
 
 
 def fiyatlar(sembol):
-    """[(gün, yüksek, düşük, kapanış, hacim)] - yalnızca bitmiş seanslar."""
-    r = json.loads(indir(f"https://query1.finance.yahoo.com/v8/finance/chart/{sembol}.IS"
+    """(para birimi, [(gün, yüksek, düşük, kapanış, hacim, açılış)]) - yalnızca bitmiş seanslar."""
+    r = json.loads(indir(f"https://query1.finance.yahoo.com/v8/finance/chart/{quote(sembol)}"
                          "?range=2y&interval=1d"))["chart"]["result"][0]
-    q, simdi, sonuc = r["indicators"]["quote"][0], datetime.now(TR), []
-    for t, y, d, k, h in zip(r["timestamp"], q["high"], q["low"], q["close"], q["volume"]):
-        gun = datetime.fromtimestamp(t, TR).date()
-        if k and not (gun == simdi.date() and (simdi.hour, simdi.minute) < (18, 30)):
-            sonuc.append((gun.isoformat(), y or k, d or k, k, h or 0))
-    return sonuc
+    m, q = r["meta"], r["indicators"]["quote"][0]
+    fark = timedelta(seconds=m.get("gmtoffset", 0))
+    yerel = lambda t: (datetime.fromtimestamp(t, timezone.utc) + fark).date()
+    simdi = time.time()
+    bitis = m.get("currentTradingPeriod", {}).get("regular", {}).get("end", 0)
+    sonuc = {}
+    for t, y, d, k, h, a in zip(r["timestamp"], q["high"], q["low"], q["close"], q["volume"], q["open"]):
+        gun = yerel(t)
+        if k and not (gun == yerel(simdi) and simdi < bitis):
+            a = a or k
+            sonuc[gun.isoformat()] = (gun.isoformat(), max(y or k, a, k), min(d or k, a, k), k, h or 0, a)
+    return m.get("currency", ""), [sonuc[g] for g in sorted(sonuc)]
 
 
 def kucult(s):
@@ -63,8 +93,10 @@ def ton(baslik):
     return var(OLUMLU) - var(OLUMSUZ)
 
 
-def haberler(kod, ad):
-    sorgu = quote(f'"{ad}" OR {kod} hisse when:7d')
+def haberler(kod, ad, grup):
+    ek = {"BIST": f'OR {kod} hisse', "Döviz": "kur", "Emtia": "fiyat", "Kripto": "kripto",
+          "Endeks": "endeks"}.get(grup, "hisse")
+    sorgu = quote(f'"{ad}" {ek} when:7d')
     kok = ET.fromstring(indir(f"https://news.google.com/rss/search?q={sorgu}&hl=tr&gl=TR&ceid=TR:tr"))
     liste = []
     for i in kok.iter("item"):
@@ -79,10 +111,14 @@ def haberler(kod, ad):
     return [dict(t=z.astimezone(TR).strftime("%d.%m"), b=b, l=l, s=ton(b)) for z, b, l in liste[:6]]
 
 
-def puan(k, endeks, i):
+def puan(k, endeks, i, kiyas="BIST 100"):
     """0-100 güç puanı; yalnızca i gününe kadar olan veriyi kullanır. endeks k ile hizalı."""
     ort = lambda n: sum(k[i - n + 1:i + 1]) / n
-    goreli = lambda n: (k[i] / k[i - n]) - (endeks[i] / endeks[i - n])
+    goreli = lambda n: (k[i] / k[i - n]) - (endeks[i] / endeks[i - n] if endeks else 1)
+    def guc(n, sure):
+        if endeks:
+            return (goreli(n) > 0, f"Son {sure} {kiyas} endeksinden güçlü", f"Son {sure} {kiyas} endeksinden zayıf")
+        return (goreli(n) > 0, f"Son {sure} fiyat yükselmiş", f"Son {sure} fiyat düşmüş")
     fark = [k[j] - k[j - 1] for j in range(i - 13, i + 1)]
     art, az = sum(f for f in fark if f > 0), -sum(f for f in fark if f < 0)
     rsi = 100 * art / (art + az) if art + az else 50
@@ -90,22 +126,53 @@ def puan(k, endeks, i):
         (15, k[i] > ort(20), "20 günlük ortalamanın üstünde", "20 günlük ortalamanın altında"),
         (20, ort(20) > ort(50), "Kısa vadeli trend yukarı", "Kısa vadeli trend aşağı"),
         (20, k[i] > ort(100), "100 günlük ortalamanın üstünde", "100 günlük ortalamanın altında"),
-        (20, goreli(21) > 0, "Son 1 ayda BIST 100'den güçlü", "Son 1 ayda BIST 100'den zayıf"),
-        (15, goreli(63) > 0, "Son 3 ayda BIST 100'den güçlü", "Son 3 ayda BIST 100'den zayıf"),
+        (20, *guc(21, "1 ayda")),
+        (15, *guc(63, "3 ayda")),
         (10, 45 <= rsi <= 70, f"Momentum dengeli (RSI {rsi:.0f})",
          f"Aşırı yükselmiş (RSI {rsi:.0f})" if rsi > 70 else f"Momentum zayıf (RSI {rsi:.0f})"),
     ]
     return sum(a for a, ok, _, _ in maddeler if ok), [[bool(ok), e if ok else h] for _, ok, e, h in maddeler], rsi
 
 
-def incele(kod, ad, endeks_harita):
-    v = [x for x in fiyatlar(kod) if x[0] in endeks_harita]
+def seviyeler(v, atr):
+    """Son 1 yılın dönüş noktalarını kümeler: (destekler, dirençler) = [fiyat, temas]."""
+    v = v[-250:]
+    fiyat, donus = v[-1][3], []
+    for i in range(5, len(v) - 5):
+        pencere = v[i - 5:i + 6]
+        if v[i][1] == max(x[1] for x in pencere):
+            donus.append(v[i][1])
+        if v[i][2] == min(x[2] for x in pencere):
+            donus.append(v[i][2])
+    kumeler = []
+    for x in sorted(donus):
+        if kumeler and x - kumeler[-1][0] <= atr * 0.8:
+            kumeler[-1].append(x)
+        else:
+            kumeler.append([x])
+    sev = [[float(f"{sum(c) / len(c):.6g}"), len(c)] for c in kumeler if len(c) >= 2]
+    return (sorted([s for s in sev if s[0] < fiyat], reverse=True)[:3],
+            sorted([s for s in sev if s[0] > fiyat])[:3])
+
+
+def bollinger(k):
+    """(alt, üst, genişlik): 20 gün, 2 standart sapma."""
+    orta = sum(k[-20:]) / 20
+    sapma = (sum((x - orta) ** 2 for x in k[-20:]) / 20) ** 0.5
+    return orta - 2 * sapma, orta + 2 * sapma, 4 * sapma / orta if orta else 0
+
+
+def incele(sembol, ad, grup, endeks_harita, kiyas):
+    kod = sembol[:-3] if sembol.endswith(".IS") else sembol
+    birim, v = fiyatlar(sembol)
+    if endeks_harita:
+        v = [x for x in v if x[0] in endeks_harita]
     if len(v) < 130:
         raise ValueError("yetersiz veri")
     gun, k = [x[0] for x in v], [x[3] for x in v]
-    e = [endeks_harita[g] for g in gun]
+    e = [endeks_harita[g] for g in gun] if endeks_harita else None
     i = len(k) - 1
-    p, nedenler, rsi = puan(k, e, i)
+    p, nedenler, rsi = puan(k, e, i, kiyas)
     onceki = puan(k, e, i - 1)[0]
     atr = sum(max(v[j][1] - v[j][2], abs(v[j][1] - k[j - 1]), abs(v[j][2] - k[j - 1]))
               for j in range(i - 13, i + 1)) / 14
@@ -122,17 +189,32 @@ def incele(kod, ad, endeks_harita):
         uyari.append("Aşırı yükselmiş, geri çekilme riski")
     if k[i] >= zirve * 0.97:
         uyari.append("1 yılın zirvesine çok yakın")
+    destek, direnc = seviyeler(v, atr)
+    alt, ust, genislik = bollinger(k)
+    if k[i] > ust:
+        uyari.append("Bollinger üst bandının üstünde")
+    elif k[i] < alt:
+        uyari.append("Bollinger alt bandının altında")
+    gecmis = sorted(bollinger(k[:j + 1])[2] for j in range(i - 119, i + 1))
+    if genislik <= gecmis[11]:
+        uyari.append("Bollinger sıkışması: sert hareket gelebilir, yönü belli değil")
+    if destek and k[i] - destek[0][0] <= atr * 0.5:
+        uyari.append("Desteğe çok yakın")
+    if direnc and direnc[0][0] - k[i] <= atr * 0.5:
+        uyari.append("Dirence çok yakın")
     # karne örnekleri: (puan, UFUK gün sonra BIST 100'e göre fark %)
-    karne = [(puan(k, e, j)[0], ((k[j + UFUK] / k[j]) - (e[j + UFUK] / e[j])) * 100)
+    karne = [(puan(k, e, j)[0], ((k[j + UFUK] / k[j]) - (e[j + UFUK] / e[j] if e else 1)) * 100)
              for j in range(100, len(k) - UFUK)]
     try:
-        h = haberler(kod, ad)
+        h = haberler(kod, ad, grup)
     except Exception:
         h = None
-    return dict(kod=kod, ad=ad, gun=gun[i], fiyat=round(k[i], 2), gunluk=round(degisim, 2),
+    r = lambda x: float(f"{x:.6g}")
+    return dict(kod=kod, ad=ad, grup=grup, birim=birim, destek=destek, direnc=direnc, gun=gun[i], fiyat=r(k[i]), gunluk=round(degisim, 2),
                 ay=round((k[i] / k[i - 21] - 1) * 100, 1), puan=p, fark=p - onceki, onceki=onceki,
-                nedenler=nedenler, uyari=uyari, stop=round(max(k[i] - 2 * atr, 0), 2),
-                seri=[round(x, 2) for x in k[-90:]], haber=h,
+                nedenler=nedenler, uyari=uyari, stop=r(max(k[i] - 2 * atr, 0)),
+                mum=[[x[0], r(x[5]), r(x[1]), r(x[2]), r(x[3]), int(x[4])] for x in v[-260:]],
+                ust50=k[i] > sum(k[-50:]) / 50, haber=h,
                 karne=ozet([x for x in karne if x[0] >= GUCLU])), karne
 
 
@@ -144,43 +226,42 @@ def ozet(ornek):
 
 
 def topla():
-    endeks = fiyatlar("XU100")
-    harita, ek = {x[0]: x[3] for x in endeks}, [x[3] for x in endeks]
-    hisseler, ornekler, hatalar = [], [], []
+    endeksler = {grup: fiyatlar(sembol)[1] for grup, (sembol, _) in KIYAS.items()}
+    hisseler, hatalar, ornekler = [], [], {g: [] for g in GRUPLAR}
     with ThreadPoolExecutor(4) as havuz:
-        isler = {kod: havuz.submit(incele, kod, ad, harita) for kod, ad in HISSELER.items()}
-        for kod, i in isler.items():
+        isler = []
+        for grup, liste in GRUPLAR.items():
+            harita = {x[0]: x[3] for x in endeksler.get(grup, [])}
+            for sembol, ad in liste.items():
+                isler.append((sembol, grup, havuz.submit(
+                    incele, sembol, ad, grup, harita, KIYAS.get(grup, ("", ""))[1])))
+        for sembol, grup, i in isler:
             try:
                 h, o = i.result()
                 hisseler.append(h)
-                ornekler += o
+                ornekler[grup] += o
             except Exception as hata:
-                hatalar.append(kod)
-                print(f"{kod} alınamadı: {type(hata).__name__}")
+                hatalar.append(sembol)
+                print(f"{sembol} alınamadı: {type(hata).__name__}")
     if not hisseler:
-        raise SystemExit("Hiç hisse verisi alınamadı.")
+        raise SystemExit("Hiç veri alınamadı.")
     hisseler.sort(key=lambda x: (-x["puan"], -x["ay"]))
-    ort50 = sum(ek[-50:]) / 50
-    ustunde = sum(x["seri"][-1] > sum(x["seri"][-50:]) / 50 for x in hisseler)
-    return dict(
-        zaman=datetime.now(TR).strftime("%d.%m.%Y %H:%M"), ufuk=UFUK, guclu=GUCLU, zayif=ZAYIF,
-        endeks=dict(deger=round(ek[-1]), gunluk=round((ek[-1] / ek[-2] - 1) * 100, 2),
-                    yukari=ek[-1] > ort50, genislik=round(100 * ustunde / len(hisseler))),
-        karne=dict(guclu=ozet([x for x in ornekler if x[0] >= GUCLU]),
-                   zayif=ozet([x for x in ornekler if x[0] < ZAYIF]), hepsi=ozet(ornekler)),
-        hisseler=hisseler, hatalar=hatalar)
+    karne = {g: dict(guclu=ozet([x for x in o if x[0] >= GUCLU]), zayif=ozet([x for x in o if x[0] < ZAYIF]),
+                     hepsi=ozet(o), kiyas=KIYAS.get(g, ("", ""))[1])
+             for g, o in ornekler.items() if o and g != "Endeks"}
+    return dict(zaman=datetime.now(TR).strftime("%d.%m.%Y %H:%M"), ufuk=UFUK, guclu=GUCLU, zayif=ZAYIF,
+                gruplar=list(GRUPLAR), karne=karne, hisseler=hisseler, hatalar=hatalar)
 
 
 def main():
     veri = topla()
     sablon = (KLASOR / "sablon.html").read_text(encoding="utf-8")
-    gomulu = json.dumps(veri, ensure_ascii=False).replace("<", "\\u003c")
+    gomulu = json.dumps(veri, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     (KLASOR / "rapor.html").write_text(sablon.replace("/*VERI*/null", gomulu), encoding="utf-8")
     haberli = sum(bool(x["haber"]) for x in veri["hisseler"])
-    print(f"Hisse: {len(veri['hisseler'])}, haberi gelen: {haberli}, alınamayan: {veri['hatalar']}")
-    print("Endeks:", veri["endeks"])
-    print("Karne:", veri["karne"])
-    print("İlk 5:", [(x["kod"], x["puan"]) for x in veri["hisseler"][:5]])
+    print(f"Araç: {len(veri['hisseler'])}, haberi gelen: {haberli}, alınamayan: {veri['hatalar']}")
+    print("Boyut KB:", (KLASOR / "rapor.html").stat().st_size // 1024)
+    print("Karne:", {g: (k["guclu"]["oran"], k["guclu"]["ort"], k["hepsi"]["oran"], k["hepsi"]["ort"]) for g, k in veri["karne"].items()})
 
 
 if __name__ == "__main__":
