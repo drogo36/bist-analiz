@@ -261,6 +261,15 @@ def bollinger(k):
     return orta - 2 * sapma, orta + 2 * sapma, 4 * sapma / orta if orta else 0
 
 
+def sinyal(p, rsi, fiyat, ust_bant):
+    """AL: trend güçlü ve fiyat aşırı gitmemiş. SAT: trend zayıf. Aksi halde BEKLE."""
+    if p < ZAYIF:
+        return "SAT"
+    if p >= GUCLU and rsi <= 70 and fiyat <= ust_bant:
+        return "AL"
+    return "BEKLE"
+
+
 def incele(sembol, ad, grup, endeks_harita, kiyas):
     kod = sembol[:-3] if sembol.endswith(".IS") else sembol
     birim, v = fiyatlar(sembol)
@@ -301,9 +310,21 @@ def incele(sembol, ad, grup, endeks_harita, kiyas):
         uyari.append("Desteğe çok yakın")
     if direnc and direnc[0][0] - k[i] <= atr * 0.5:
         uyari.append("Dirence çok yakın")
-    # karne örnekleri: (puan, UFUK gün sonra BIST 100'e göre fark %)
-    karne = [(puan(k, e, j)[0], ((k[j + UFUK] / k[j]) - (e[j + UFUK] / e[j] if e else 1)) * 100)
-             for j in range(100, len(k) - UFUK)]
+    sny = sinyal(p, rsi, k[i], ust)
+    if sny == "AL":
+        neden = "Trend güçlü, fiyat henüz aşırı gitmemiş"
+    elif sny == "SAT":
+        neden = next((m for ok, m in nedenler if not ok), "Trend zayıf")
+    elif p >= GUCLU:
+        neden = "Güçlü ama fazla yükselmiş, geri çekilme beklenebilir"
+    else:
+        neden = "Yön net değil"
+    # karne örnekleri: (o günkü sinyal, UFUK gün sonraki kıyasa göre fark %)
+    karne = []
+    for j in range(100, len(k) - UFUK):
+        pj, _, rj = puan(k, e, j)
+        fark = ((k[j + UFUK] / k[j]) - (e[j + UFUK] / e[j] if e else 1)) * 100
+        karne.append((sinyal(pj, rj, k[j], bollinger(k[:j + 1])[1]), fark))
     try:
         h = haberler(kod, ad, grup)
     except Exception:
@@ -311,10 +332,10 @@ def incele(sembol, ad, grup, endeks_harita, kiyas):
     r = lambda x: float(f"{x:.6g}")
     return dict(kod=kod, ad=ad, grup=grup, birim=birim, destek=destek, direnc=direnc, gun=gun[i], fiyat=r(k[i]), gunluk=round(degisim, 2),
                 ay=round((k[i] / k[i - 21] - 1) * 100, 1), puan=p, fark=p - onceki, onceki=onceki,
-                nedenler=nedenler, uyari=uyari, get=getiriler(gun, k), stop=r(max(k[i] - 2 * atr, 0)),
+                nedenler=nedenler, sinyal=sny, neden=neden, hedef=direnc[0][0] if direnc else None, uyari=uyari, get=getiriler(gun, k), stop=r(max(k[i] - 2 * atr, 0)),
                 mum=[[x[0], r(x[5]), r(x[1]), r(x[2]), r(x[3]), int(x[4])] for x in v[-260:]],
                 ust50=k[i] > sum(k[-50:]) / 50, haber=h,
-                karne=ozet([x for x in karne if x[0] >= GUCLU])), karne
+                karne=ozet([x for x in karne if x[0] == "AL"])), karne
 
 
 def ozet(ornek):
@@ -345,7 +366,7 @@ def topla():
     if not hisseler:
         raise SystemExit("Hiç veri alınamadı.")
     hisseler.sort(key=lambda x: (-x["puan"], -x["ay"]))
-    karne = {g: dict(guclu=ozet([x for x in o if x[0] >= GUCLU]), zayif=ozet([x for x in o if x[0] < ZAYIF]),
+    karne = {g: dict(al=ozet([x for x in o if x[0] == "AL"]), sat=ozet([x for x in o if x[0] == "SAT"]),
                      hepsi=ozet(o), kiyas=KIYAS.get(g, ("", ""))[1])
              for g, o in ornekler.items() if o and g != "Endeks"}
     fonlar, fon_hata = fonlari_topla()
@@ -363,7 +384,8 @@ def main():
     print(f"Fon: {len(veri['fonlar'])}, alınamayan: {veri['fon_hata']}")
     print("Fon örnek:", [(f["kod"], f["ad"][:40], f["gun"], f["get"]) for f in veri["fonlar"][:3]])
     print("Boyut KB:", (KLASOR / "rapor.html").stat().st_size // 1024)
-    print("Karne:", {g: (k["guclu"]["oran"], k["guclu"]["ort"], k["hepsi"]["oran"], k["hepsi"]["ort"]) for g, k in veri["karne"].items()})
+    print("Karne al/sat/hepsi:", {g: tuple((k[x]["oran"], k[x]["ort"]) for x in ("al", "sat", "hepsi")) for g, k in veri["karne"].items()})
+    print("Sinyaller:", {x: sum(h["sinyal"] == x for h in veri["hisseler"]) for x in ("AL", "BEKLE", "SAT")})
 
 
 if __name__ == "__main__":
