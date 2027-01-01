@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [analiz.py, sablon.html, .github/workflows/guncelle.yml]
+    paths: [analiz.py, sablon.html, liste.json, manifest.webmanifest, .github/workflows/guncelle.yml]
 
 permissions:
   contents: read

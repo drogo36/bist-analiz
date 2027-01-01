@@ -454,6 +454,34 @@ def ozet(ornek):
     return dict(n=len(f), oran=round(100 * sum(x > 0 for x in f) / len(f)), ort=round(sum(f) / len(f), 2))
 
 
+# Piyasa haber akışı: başlık -> Google Haberler araması
+AKIS = {"Borsa İstanbul": "Borsa İstanbul BIST 100", "Dünya borsaları": "Wall Street borsa küresel piyasalar",
+        "Ekonomi": "Merkez Bankası faiz enflasyon ekonomi", "Altın ve döviz": "altın fiyatı dolar kuru",
+        "Kripto": "Bitcoin kripto para", "Fonlar ve halka arz": "yatırım fonu TEFAS halka arz"}
+
+
+def akis():
+    sonuc = {}
+    for baslik, sorgu in AKIS.items():
+        try:
+            adres = f"https://news.google.com/rss/search?q={quote(sorgu + ' when:2d')}&hl=tr&gl=TR&ceid=TR:tr"
+            liste = []
+            for i in ET.fromstring(indir(adres)).iter("item"):
+                b, l = i.findtext("title", ""), i.findtext("link", "")
+                try:
+                    z = parsedate_to_datetime(i.findtext("pubDate", ""))
+                except (TypeError, ValueError):
+                    continue
+                if b and l.startswith("https://"):
+                    liste.append((z, b, l))
+            liste.sort(key=lambda x: x[0], reverse=True)
+            sonuc[baslik] = [dict(t=z.astimezone(TR).strftime("%d.%m %H:%M"), b=b, l=l, s=ton(b))
+                             for z, b, l in liste[:25]]
+        except Exception as hata:
+            print(f"Haber akışı {baslik} alınamadı: {type(hata).__name__}")
+    return sonuc
+
+
 def topla():
     endeksler = {grup: fiyatlar(sembol)[1] for grup, (sembol, _) in KIYAS.items()}
     hisseler, hatalar, ornekler = [], [], {g: [] for g in GRUPLAR}
@@ -487,6 +515,8 @@ def main():
     veri = topla()
     sablon = (KLASOR / "sablon.html").read_text(encoding="utf-8")
     veri["ekonomi"] = ekonomi()
+    veri["akis"] = akis()
+    print("Akış:", {k: len(v) for k, v in veri["akis"].items()})
     ayrinti = KLASOR / "d"
     ayrinti.mkdir(exist_ok=True)
     haberli = sum(bool(x.get("haber")) for x in veri["hisseler"])
