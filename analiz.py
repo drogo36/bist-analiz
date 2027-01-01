@@ -20,6 +20,56 @@ BIST = {
     "TAVHL": "TAV Havalimanları", "TCELL": "Turkcell", "THYAO": "Türk Hava Yolları",
     "TOASO": "Tofaş", "TTKOM": "Türk Telekom", "TUPRS": "Tüpraş", "ULKER": "Ülker",
     "VAKBN": "VakıfBank", "YKBNK": "Yapı Kredi",
+    "AEFES": "Anadolu Efes",
+    "AGHOL": "AG Anadolu Grubu",
+    "AKSA": "Aksa Akrilik",
+    "AKSEN": "Aksa Enerji",
+    "ALARK": "Alarko Holding",
+    "ASTOR": "Astor Enerji",
+    "BRSAN": "Borusan Boru",
+    "BRYAT": "Borusan Yatırım",
+    "CCOLA": "Coca-Cola İçecek",
+    "CIMSA": "Çimsa",
+    "DOAS": "Doğuş Otomotiv",
+    "ECILC": "Eczacıbaşı İlaç",
+    "EGEEN": "Ege Endüstri",
+    "ENJSA": "Enerjisa",
+    "GESAN": "Girişim Elektrik",
+    "GUBRF": "Gübretaş",
+    "HEKTS": "Hektaş",
+    "ISMEN": "İş Yatırım",
+    "KONTR": "Kontrolmatik",
+    "KOZAL": "Koza Altın",
+    "KOZAA": "Koza Madencilik",
+    "MAVI": "Mavi Giyim",
+    "MIATK": "Mia Teknoloji",
+    "ODAS": "Odaş Elektrik",
+    "OTKAR": "Otokar",
+    "OYAKC": "Oyak Çimento",
+    "SMRTG": "Smart Güneş",
+    "SOKM": "Şok Marketler",
+    "TKFEN": "Tekfen Holding",
+    "TSKB": "TSKB",
+    "TTRAK": "Türk Traktör",
+    "VESTL": "Vestel",
+    "VESBE": "Vestel Beyaz Eşya",
+    "ZOREN": "Zorlu Enerji",
+    "AKFGY": "Akfen GYO",
+    "ISGYO": "İş GYO",
+    "LOGO": "Logo Yazılım",
+    "TRGYO": "Torunlar GYO",
+    "SKBNK": "Şekerbank",
+    "ALBRK": "Albaraka Türk",
+    "CLEBI": "Çelebi Hava Servisi",
+    "DOCO": "DO & CO",
+    "KCAER": "Kocaer Çelik",
+    "CWENE": "CW Enerji",
+    "YEOTK": "Yeo Teknoloji",
+    "EUPWR": "Europower Enerji",
+    "REEDR": "Reeder Teknoloji",
+    "TABGD": "TAB Gıda",
+    "AGROT": "Agrotech",
+    "OBAMS": "Oba Makarna",
 }
 GRUPLAR = {
     "BIST": {k + ".IS": v for k, v in BIST.items()},
@@ -42,7 +92,10 @@ GRUPLAR = {
               "NG=F": "Doğal gaz", "HG=F": "Bakır", "ZW=F": "Buğday"},
     "Döviz": {"TRY=X": "Dolar/TL", "EURTRY=X": "Euro/TL", "GBPTRY=X": "Sterlin/TL", "EURUSD=X": "Euro/Dolar"},
     "Kripto": {"BTC-USD": "Bitcoin", "ETH-USD": "Ethereum", "SOL-USD": "Solana", "BNB-USD": "BNB",
-               "XRP-USD": "XRP"},
+               "XRP-USD": "XRP", "ADA-USD": "Cardano", "AVAX-USD": "Avalanche", "DOGE-USD": "Dogecoin",
+               "DOT-USD": "Polkadot", "LINK-USD": "Chainlink", "TRX-USD": "Tron", "LTC-USD": "Litecoin",
+               "BCH-USD": "Bitcoin Cash", "XLM-USD": "Stellar", "ATOM-USD": "Cosmos", "NEAR-USD": "Near",
+               "SHIB-USD": "Shiba Inu", "ETC-USD": "Ethereum Classic", "FIL-USD": "Filecoin"},
 }
 KIYAS = {"BIST": ("XU100.IS", "BIST 100"), "ABD": ("^GSPC", "S&P 500")}
 # Takip edilen TEFAS fonları: listeye fon kodu ekleyip çıkarabilirsin.
@@ -185,6 +238,36 @@ def fonlari_topla():
             break
         time.sleep(60)
     return [bulunan[k] for k in FONLAR if k in bulunan], kalan
+
+
+# ABD Merkez Bankası'nın (St. Louis Fed) açık veri servisi FRED; anahtar istemez.
+EKONOMI = [("DFF", "Fed faizi (%)", False), ("DGS10", "ABD 10 yıllık tahvil (%)", False),
+           ("T10Y2Y", "ABD 10-2 yıl faiz farkı", False), ("CPIAUCSL", "ABD yıllık enflasyon (%)", True),
+           ("UNRATE", "ABD işsizlik (%)", False), ("VIXCLS", "Korku endeksi (VIX)", False),
+           ("ECBDFR", "Avrupa MB mevduat faizi (%)", False), ("DTWEXBGS", "Dolar endeksi (geniş)", False)]
+
+
+def ekonomi():
+    sonuc = []
+    baslangic = (datetime.now(TR) - timedelta(days=365 * 3)).date().isoformat()
+    for kimlik, ad, yillik in EKONOMI:
+        try:
+            metin = indir(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={kimlik}&cosd={baslangic}").decode()
+            seri = {}
+            for satir in metin.splitlines()[1:]:
+                g, _, d = satir.partition(",")
+                if d.strip() not in ("", "."):
+                    seri[g] = float(d)
+            if yillik:  # endeksten yıllık değişim
+                seri = {g: (d / seri[str(int(g[:4]) - 1) + g[4:]] - 1) * 100
+                        for g, d in seri.items() if str(int(g[:4]) - 1) + g[4:] in seri}
+            gun = sorted(seri)
+            yil_once = str(int(gun[-1][:4]) - 1) + gun[-1][4:]
+            sonuc.append(dict(ad=ad, gun=gun[-1], deger=round(seri[gun[-1]], 2),
+                              once=round(seri[gun[max(0, bisect_right(gun, yil_once) - 1)]], 2)))
+        except Exception as hata:
+            print(f"Ekonomi {kimlik} alınamadı: {type(hata).__name__}")
+    return sonuc
 
 
 def kucult(s):
@@ -382,9 +465,18 @@ def topla():
 def main():
     veri = topla()
     sablon = (KLASOR / "sablon.html").read_text(encoding="utf-8")
+    veri["ekonomi"] = ekonomi()
+    ayrinti = KLASOR / "d"
+    ayrinti.mkdir(exist_ok=True)
+    haberli = sum(bool(x["haber"]) for x in veri["hisseler"])
+    # ağır alanlar ayrı dosyalara: ana sayfa hızlı açılsın
+    for n, x in enumerate(veri["hisseler"] + veri["fonlar"]):
+        agir = {a: x.pop(a) for a in ("mum", "haber", "nedenler", "destek", "direnc", "karne") if a in x}
+        (ayrinti / f"{n}.json").write_text(json.dumps(agir, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        x["d"] = n
     gomulu = json.dumps(veri, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     (KLASOR / "rapor.html").write_text(sablon.replace("/*VERI*/null", gomulu), encoding="utf-8")
-    haberli = sum(bool(x["haber"]) for x in veri["hisseler"])
+    print(f"Ekonomi: {len(veri['ekonomi'])}/{len(EKONOMI)}")
     print(f"Araç: {len(veri['hisseler'])}, haberi gelen: {haberli}, alınamayan: {veri['hatalar']}")
     print(f"Fon: {len(veri['fonlar'])}, alınamayan: {veri['fon_hata']}")
     print("Fon örnek:", [(f["kod"], f["ad"][:40], f["gun"], f["get"]) for f in veri["fonlar"][:3]])
