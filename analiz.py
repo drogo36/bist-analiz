@@ -95,10 +95,14 @@ GRUPLAR = {
                "BCH-USD": "Bitcoin Cash", "XLM-USD": "Stellar", "ATOM-USD": "Cosmos", "NEAR-USD": "Near",
                "SHIB-USD": "Shiba Inu", "ETC-USD": "Ethereum Classic", "FIL-USD": "Filecoin"},
 }
+# Haberi önceden indirilen çekirdek liste (hepsine haber indirmek kaynağı zorlar)
+HABERLI = {sembol for liste in GRUPLAR.values() for sembol in liste}
+_genis = json.loads((Path(__file__).resolve().parent / "liste.json").read_text(encoding="utf-8"))
+for _kod, _ad in _genis["BIST"].items():
+    GRUPLAR["BIST"].setdefault(_kod + ".IS", _ad)
+for _kod, _ad in _genis["ABD"].items():
+    GRUPLAR["ABD"].setdefault(_kod, _ad)
 KIYAS = {"BIST": ("XU100.IS", "BIST 100"), "ABD": ("^GSPC", "S&P 500")}
-# Takip edilen TEFAS fonları: listeye fon kodu ekleyip çıkarabilirsin.
-FONLAR = ["AFA", "AFO", "AFT", "AES", "BUY", "DBH", "GTA", "HKH", "IIH", "IPB", "IPJ", "KZL", "MAC",
-          "NNF", "PPF", "TCD", "TI2", "TI3", "TTE", "YAS", "YZG"]
 UFUK = 10          # karne: kaç işlem günü sonrası ölçülür
 GUCLU, ZAYIF = 70, 45
 TR = timezone(timedelta(hours=3))
@@ -161,7 +165,7 @@ def getiriler(gunler, k):
 
 def tefas(yol, govde):
     cevap = subprocess.run(
-        ["curl", "-s", "--max-time", "30", "-w", "\n%{http_code}", "-H", "Content-Type: application/json",
+        ["curl", "-s", "--max-time", "120", "-w", "\n%{http_code}", "-H", "Content-Type: application/json",
          "-H", "Accept: application/json", "--data", json.dumps(govde),
          "https://www.tefas.gov.tr/api/funds/" + yol], capture_output=True, text=True, check=True).stdout
     metin, durum = cevap.rsplit("\n", 1)
@@ -194,48 +198,55 @@ def tarih(x):
     raise ValueError("tarih okunamadı: " + x)
 
 
-def fon_incele(kod):
-    ham = tefas("fonFiyatBilgiGetir", {"fonKodu": kod, "dil": "TR", "periyod": "12"})
-    seri = {tarih(r.get("tarih") or r.get("date")): float(r["fiyat"]) for r in kayitlar(ham, "fiyat")
-            if float(r["fiyat"]) > 0}
-    if len(seri) < 20:
-        raise ValueError(f"yetersiz fon verisi, yanıt: {json.dumps(ham)[:300]}")
-    gun = sorted(seri)
-    k = [seri[g] for g in gun]
-    ad = kod
-    try:
-        time.sleep(1)
-        bilgi = tefas("fonBilgiGetir", {"fonKodu": kod, "dil": "TR"})
-        for alan in ("fonUnvan", "unvan", "name", "fonAdi"):
-            bulunan = next(kayitlar(bilgi, alan), None)
-            if bulunan:
-                ad = str(bulunan[alan])
-                break
-    except Exception as hata:
-        print(f"{kod} adı alınamadı: {hata}")
-    return dict(kod=kod, ad=ad, fon=True, grup="Fon", birim="TRY", gun=gun[-1], fiyat=k[-1],
-                get=getiriler(gun, k), destek=[], direnc=[], uyari=[],
-                mum=[[g, seri[g], seri[g], seri[g], seri[g], 0] for g in gun])
+def fon_penceresi(tip, bit, gun):
+    """[bit-gun, bit] aralığındaki tüm fonların fiyatları (tek istek)."""
+    govde = dict(fonTipi=tip, fonKodu=None, aramaMetni=None, fonTurKod=None, fonGrubu=None, sfonTurKod=None,
+                 fonTurAciklama=None, kurucuKod=None, basTarih=(bit - timedelta(days=gun)).strftime("%Y%m%d"),
+                 bitTarih=bit.strftime("%Y%m%d"), basSira=1, bitSira=100000, dil="TR", sFonTurKod="",
+                 fonKod="", fonGrup="", fonUnvanTip="")
+    for deneme in range(3):
+        try:
+            return list(kayitlar(tefas("fonGnlBlgSiraliGetir", govde), "fiyat"))
+        except Exception as hata:
+            son = hata
+            time.sleep(15)
+    print(f"TEFAS {tip} {bit} alınamadı: {str(son)[-200:]}")
+    return []
 
 
 def fonlari_topla():
-    bulunan, kalan = {}, list(FONLAR)
-    for tur in range(2):  # TEFAS yavaşlarsa kalanlar bir kez daha denenir
-        hatalar = []
-        for kod in kalan:
-            try:
-                bulunan[kod] = fon_incele(kod)
-            except Exception as hata:
-                hatalar.append(kod)
-                print(f"Fon {kod} alınamadı: {str(hata)[-200:]}")
-                if len(hatalar) >= 3 and not bulunan:  # kaynak kapalıysa ısrar etme
-                    return [], list(FONLAR)
+    bugun = datetime.now(TR).date()
+    # son 30 gün günlük; öncesi aylık noktalar ve getiri hesabı için gereken günler
+    pencereler = [(bugun, 29), (bugun - timedelta(days=91), 7), (bugun.replace(month=1, day=1) - timedelta(days=1), 7),
+                  (bugun - timedelta(days=365), 7)] + [(bugun - timedelta(days=30 * n), 7) for n in range(1, 12)]
+    fonlar, hatalar = [], []
+    for tip, tur in (("YAT", "Yatırım fonu"), ("EMK", "Emeklilik fonu")):
+        seri, adlar = {}, {}
+        for n, (bit, gun) in enumerate(pencereler):
+            satirlar = fon_penceresi(tip, bit, gun)
+            if not satirlar and n == 0:
+                hatalar.append(tur)
+                break
+            if n:  # aylık noktalarda yalnız pencerenin son fiyatı tutulur
+                son = {}
+                for r in sorted(satirlar, key=lambda r: tarih(r["tarih"])):
+                    son[r["fonKodu"]] = r
+                satirlar = son.values()
+            for r in satirlar:
+                fiyat = float(r["fiyat"])
+                if fiyat > 0:
+                    seri.setdefault(r["fonKodu"], {})[tarih(r["tarih"])] = fiyat
+                    adlar.setdefault(r["fonKodu"], r.get("fonUnvan") or r["fonKodu"])
             time.sleep(3)
-        kalan = hatalar
-        if not kalan or tur:
-            break
-        time.sleep(60)
-    return [bulunan[k] for k in FONLAR if k in bulunan], kalan
+        for kod, noktalar in seri.items():
+            gun = sorted(noktalar)
+            if len(gun) < 2 or (bugun - datetime.fromisoformat(gun[-1]).date()).days > 10:
+                continue
+            k = [noktalar[g] for g in gun]
+            fonlar.append(dict(kod=kod, ad=adlar[kod], tur=tur, fon=True, grup="Fon", birim="TRY", gun=gun[-1],
+                               fiyat=k[-1], get=getiriler(gun, k), destek=[], direnc=[], uyari=[],
+                               mum=[[g, noktalar[g], noktalar[g], noktalar[g], noktalar[g], 0] for g in gun]))
+    return fonlar, hatalar
 
 
 # ABD Merkez Bankası'nın (St. Louis Fed) açık veri servisi FRED; anahtar istemez.
@@ -366,8 +377,15 @@ def incele(sembol, ad, grup, endeks_harita, kiyas):
     birim, v = fiyatlar(sembol)
     if endeks_harita:
         v = [x for x in v if x[0] in endeks_harita]
-    if len(v) < 130:
+    if len(v) < 25:
         raise ValueError("yetersiz veri")
+    if len(v) < 130:  # yeni kote: fiyat ve getiri var, sinyal yok
+        gun, k = [x[0] for x in v], [x[3] for x in v]
+        return dict(kod=kod, ad=ad, grup=grup, birim=birim, gun=gun[-1], fiyat=k[-1], puan=None, onceki=None,
+                    fark=0, sinyal="BEKLE", neden="Yeni: sinyal için geçmiş yetersiz", stop=None, hedef=None,
+                    ay=0, uyari=[], get=getiriler(gun, k), nedenler=[], destek=[], direnc=[], haber=None,
+                    ust50=False, karne=ozet([]),
+                    mum=[[x[0], x[5], x[1], x[2], x[3], int(x[4])] for x in v]), []
     gun, k = [x[0] for x in v], [x[3] for x in v]
     e = [endeks_harita[g] for g in gun] if endeks_harita else None
     i = len(k) - 1
@@ -415,9 +433,9 @@ def incele(sembol, ad, grup, endeks_harita, kiyas):
     for j in range(100, len(k) - UFUK):
         pj, _, rj = puan(k, e, j)
         fark = ((k[j + UFUK] / k[j]) - (e[j + UFUK] / e[j] if e else 1)) * 100
-        karne.append((sinyal(pj, rj, k[j], bollinger(k[:j + 1])[1]), fark))
+        karne.append((sinyal(pj, rj, k[j], bollinger(k[j - 19:j + 1])[1]), fark))
     try:
-        h = haberler(kod, ad, grup)
+        h = haberler(kod, ad, grup) if sembol in HABERLI else []
     except Exception:
         h = None
     r = lambda x: float(f"{x:.6g}")
@@ -439,7 +457,7 @@ def ozet(ornek):
 def topla():
     endeksler = {grup: fiyatlar(sembol)[1] for grup, (sembol, _) in KIYAS.items()}
     hisseler, hatalar, ornekler = [], [], {g: [] for g in GRUPLAR}
-    with ThreadPoolExecutor(4) as havuz:
+    with ThreadPoolExecutor(6) as havuz:
         isler = []
         for grup, liste in GRUPLAR.items():
             harita = {x[0]: x[3] for x in endeksler.get(grup, [])}
@@ -456,7 +474,7 @@ def topla():
                 print(f"{sembol} alınamadı: {type(hata).__name__}")
     if not hisseler:
         raise SystemExit("Hiç veri alınamadı.")
-    hisseler.sort(key=lambda x: (-x["puan"], -x["ay"]))
+    hisseler.sort(key=lambda x: (-(x["puan"] or 0), -x["ay"]))
     karne = {g: dict(al=ozet([x for x in o if x[0] == "AL"]), sat=ozet([x for x in o if x[0] == "SAT"]),
                      hepsi=ozet(o), kiyas=KIYAS.get(g, ("", ""))[1])
              for g, o in ornekler.items() if o and g != "Endeks"}
@@ -471,7 +489,7 @@ def main():
     veri["ekonomi"] = ekonomi()
     ayrinti = KLASOR / "d"
     ayrinti.mkdir(exist_ok=True)
-    haberli = sum(bool(x["haber"]) for x in veri["hisseler"])
+    haberli = sum(bool(x.get("haber")) for x in veri["hisseler"])
     # ağır alanlar ayrı dosyalara: ana sayfa hızlı açılsın
     for n, x in enumerate(veri["hisseler"] + veri["fonlar"]):
         agir = {a: x.pop(a) for a in ("mum", "haber", "nedenler", "destek", "direnc", "karne") if a in x}
@@ -482,7 +500,7 @@ def main():
     print(f"Ekonomi: {len(veri['ekonomi'])}/{len(EKONOMI)}")
     print(f"Araç: {len(veri['hisseler'])}, haberi gelen: {haberli}, alınamayan: {veri['hatalar']}")
     print(f"Fon: {len(veri['fonlar'])}, alınamayan: {veri['fon_hata']}")
-    print("Fon örnek:", [(f["kod"], f["ad"][:40], f["gun"], f["get"]) for f in veri["fonlar"][:3]])
+    print("Fon örnek:", [(f["kod"], f["ad"][:40], f["gun"], f["get"], len(f["d"] and "x")) for f in veri["fonlar"][:0]] or [(f["kod"], f["get"]) for f in veri["fonlar"][:3]])
     print("Boyut KB:", (KLASOR / "rapor.html").stat().st_size // 1024)
     print("Karne al/sat/hepsi:", {g: tuple((k[x]["oran"], k[x]["ort"]) for x in ("al", "sat", "hepsi")) for g, k in veri["karne"].items()})
     print("Sinyaller:", {x: sum(h["sinyal"] == x for h in veri["hisseler"]) for x in ("AL", "BEKLE", "SAT")})
