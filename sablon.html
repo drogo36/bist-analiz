@@ -107,7 +107,7 @@ function ekonomiSayfa(){
  return `<div class="izgara">${V.ekonomi.map(e=>`<div class="kart"><div class="soluk">${esc(e.ad)}</div><div class="ad">${tl(e.deger)}</div><div class="soluk">1 yıl önce: ${tl(e.once)} · ${e.gun.split('-').reverse().join('.')}</div></div>`).join('')||'<p>Veri alınamadı.</p>'}</div><p class="soluk">Kaynak: FRED (St. Louis Fed).</p>`;
 }
 function piyasalar(){
- return `<h1>Piyasalar</h1>${cipler('pgrup',[['Tümü','Tümü'],...V.gruplar.map(g=>[g,g]),['Ekonomi','Ekonomi']],pgrup)}${pgrup==='Ekonomi'?ekonomiSayfa():cipler('sira',DONEM,sira)}<input id="ara" placeholder="Kod veya ad ara" autocomplete="off"><div class="izgara" id="liste">${suz('')}</div>
+ return `<h1>Piyasalar</h1>${cipler('pgrup',[['Tümü','Tümü'],...V.gruplar.map(g=>[g,g]),...(V.ekonomi.length?[['Ekonomi','Ekonomi']]:[])],pgrup)}${pgrup==='Ekonomi'?ekonomiSayfa():cipler('sira',DONEM,sira)}<input id="ara" placeholder="Kod veya ad ara" autocomplete="off"><div class="izgara" id="liste">${suz('')}</div>
  ${V.hatalar.length?`<p class="k">Alınamayan: ${esc(V.hatalar.join(', '))}</p>`:''}`;
 }
 function fonlar(){

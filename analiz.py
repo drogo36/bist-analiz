@@ -39,8 +39,6 @@ BIST = {
     "HEKTS": "Hektaş",
     "ISMEN": "İş Yatırım",
     "KONTR": "Kontrolmatik",
-    "KOZAL": "Koza Altın",
-    "KOZAA": "Koza Madencilik",
     "MAVI": "Mavi Giyim",
     "MIATK": "Mia Teknoloji",
     "ODAS": "Odaş Elektrik",
@@ -247,12 +245,17 @@ EKONOMI = [("DFF", "Fed faizi (%)", False), ("DGS10", "ABD 10 yıllık tahvil (%
            ("ECBDFR", "Avrupa MB mevduat faizi (%)", False), ("DTWEXBGS", "Dolar endeksi (geniş)", False)]
 
 
+def acik_veri(url):
+    return subprocess.run(["curl", "-sSfL", "--max-time", "30", url],
+                          capture_output=True, text=True, check=True).stdout
+
+
 def ekonomi():
     sonuc = []
     baslangic = (datetime.now(TR) - timedelta(days=365 * 3)).date().isoformat()
     for kimlik, ad, yillik in EKONOMI:
         try:
-            metin = indir(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={kimlik}&cosd={baslangic}").decode()
+            metin = acik_veri(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={kimlik}&cosd={baslangic}")
             seri = {}
             for satir in metin.splitlines()[1:]:
                 g, _, d = satir.partition(",")
@@ -266,7 +269,7 @@ def ekonomi():
             sonuc.append(dict(ad=ad, gun=gun[-1], deger=round(seri[gun[-1]], 2),
                               once=round(seri[gun[max(0, bisect_right(gun, yil_once) - 1)]], 2)))
         except Exception as hata:
-            print(f"Ekonomi {kimlik} alınamadı: {type(hata).__name__}")
+            print(f"Ekonomi {kimlik} alınamadı: {getattr(hata, 'stderr', None) or type(hata).__name__}")
     return sonuc
 
 
