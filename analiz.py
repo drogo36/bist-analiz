@@ -214,6 +214,22 @@ def fon_penceresi(tip, bit, gun):
     return []
 
 
+def fonlar_yedekli():
+    """TEFAS yanıt vermezse son başarılı fon listesi kullanılır; site fonsuz yayınlanmaz."""
+    dosya = KLASOR / "onbellek" / "fonlar.json"
+    fonlar, hatalar = fonlari_topla()
+    eski = json.loads(dosya.read_text(encoding="utf-8")) if dosya.exists() else []
+    for tur in ("Yatırım fonu", "Emeklilik fonu"):
+        if tur in hatalar and (yedek := [f for f in eski if f["tur"] == tur]):
+            fonlar += yedek
+            hatalar.remove(tur)
+            print(f"{tur}: TEFAS alınamadı, son başarılı veri kullanıldı")
+    if fonlar:
+        dosya.parent.mkdir(exist_ok=True)
+        dosya.write_text(json.dumps(fonlar, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    return fonlar, hatalar
+
+
 def fonlari_topla():
     bugun = datetime.now(TR).date()
     # son 30 gün günlük; öncesi aylık noktalar ve getiri hesabı için gereken günler
@@ -538,7 +554,7 @@ def topla():
                      hepsi=ozet(o), kiyas=KIYAS.get(g, ("", ""))[1])
              for g, o in ornekler.items() if o and g != "Endeks"}
     demo = demo_dosyasi({h["kod"]: g for h in hisseler if (g := h.pop("demo", None))}, endeksler.get("BIST", []))
-    fonlar, fon_hata = fonlari_topla()
+    fonlar, fon_hata = fonlar_yedekli()
     return dict(demo=demo, fonlar=fonlar, fon_hata=fon_hata, zaman=datetime.now(TR).strftime("%d.%m.%Y %H:%M"), ufuk=UFUK, guclu=GUCLU, zayif=ZAYIF,
                 gruplar=list(GRUPLAR), karne=karne, hisseler=hisseler, hatalar=hatalar)
 

@@ -29,6 +29,11 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4   # TEFAS yanıt vermezse kullanılacak son fon verisi
+        with:
+          path: onbellek
+          key: fon-${{ github.run_id }}
+          restore-keys: fon-
       - run: python3 analiz.py
       - run: mkdir site && cp rapor.html site/index.html && cp -r d manifest.webmanifest sw.js ikon.png site/
       - uses: actions/upload-pages-artifact@v3
