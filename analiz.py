@@ -444,7 +444,38 @@ def incele(sembol, ad, grup, endeks_harita, kiyas):
                 nedenler=nedenler, sinyal=sny, neden=neden, hedef=direnc[0][0] if direnc else None, uyari=uyari, get=getiriler(gun, k), stop=r(max(k[i] - 2 * atr, 0)),
                 mum=[[x[0], r(x[5]), r(x[1]), r(x[2]), r(x[3]), int(x[4])] for x in v[-260:]],
                 ust50=k[i] > sum(k[-50:]) / 50, haber=h,
-                karne=ozet([x for x in karne if x[0] == "AL"])), karne
+                karne=ozet([x for x in karne if x[0] == "AL"]),
+                demo=gecmis_sinyal(v, k, e) if grup == "BIST" else None), karne
+
+
+DEMO_GUN = 260          # demo hesabın geriye gidebildiği işlem günü
+LIKIT = 20_000_000      # demo yalnızca günlük ortalama işlemi bunun (TL) üstünde olanı alır
+
+
+def gecmis_sinyal(v, k, e):
+    """Demo için gün gün sinyal: {tarih: (açılış, kapanış, A/S/B, puan)}; yalnızca o güne kadarki veriyle."""
+    sonuc = {}
+    for j in range(max(100, len(k) - DEMO_GUN), len(k)):
+        p, _, rsi = puan(k, e, j)
+        s = sinyal(p, rsi, k[j], bollinger(k[j - 19:j + 1])[1])[0]
+        if s == "A" and sum(x[3] * x[4] for x in v[j - 19:j + 1]) / 20 < LIKIT:
+            s = "B"
+        sonuc[v[j][0]] = (float(f"{v[j][5] or k[j]:.6g}"), float(f"{k[j]:.6g}"), s, p)
+    return sonuc
+
+
+def demo_dosyasi(gunluk, endeks):
+    """Gün gün sinyalleri ortak takvime (BIST 100 günleri) dizer."""
+    takvim = [x[0] for x in endeks][-DEMO_GUN:]
+    h = {}
+    for kod, g in gunluk.items():
+        satir = [g.get(t) for t in takvim]
+        s = "".join(x[2] if x else "-" for x in satir)
+        if "A" not in s:  # hiç alınamayacak hisse dosyayı büyütmesin
+            continue
+        h[kod] = dict(o=[x and x[0] for x in satir], c=[x and x[1] for x in satir], s=s,
+                      p={n: x[3] for n, x in enumerate(satir) if x and x[2] == "A"})
+    return dict(gun=takvim, endeks=[x[3] for x in endeks][-DEMO_GUN:], h=h)
 
 
 def ozet(ornek):
@@ -457,7 +488,7 @@ def ozet(ornek):
 # Piyasa haber akışı: başlık -> Google Haberler araması
 AKIS = {"Borsa İstanbul": "Borsa İstanbul BIST 100", "Dünya borsaları": "Wall Street borsa küresel piyasalar",
         "Ekonomi": "Merkez Bankası faiz enflasyon ekonomi", "Altın ve döviz": "altın fiyatı dolar kuru",
-        "Kripto": "Bitcoin kripto para", "Fonlar ve halka arz": "yatırım fonu TEFAS halka arz"}
+        "Kripto": "Bitcoin kripto para", "Fonlar ve halka arz": "\"yatırım fonu\" OR \"halka arz\" OR TEFAS"}
 
 
 def akis():
@@ -506,8 +537,9 @@ def topla():
     karne = {g: dict(al=ozet([x for x in o if x[0] == "AL"]), sat=ozet([x for x in o if x[0] == "SAT"]),
                      hepsi=ozet(o), kiyas=KIYAS.get(g, ("", ""))[1])
              for g, o in ornekler.items() if o and g != "Endeks"}
+    demo = demo_dosyasi({h["kod"]: g for h in hisseler if (g := h.pop("demo", None))}, endeksler.get("BIST", []))
     fonlar, fon_hata = fonlari_topla()
-    return dict(fonlar=fonlar, fon_hata=fon_hata, zaman=datetime.now(TR).strftime("%d.%m.%Y %H:%M"), ufuk=UFUK, guclu=GUCLU, zayif=ZAYIF,
+    return dict(demo=demo, fonlar=fonlar, fon_hata=fon_hata, zaman=datetime.now(TR).strftime("%d.%m.%Y %H:%M"), ufuk=UFUK, guclu=GUCLU, zayif=ZAYIF,
                 gruplar=list(GRUPLAR), karne=karne, hisseler=hisseler, hatalar=hatalar)
 
 
@@ -519,6 +551,9 @@ def main():
     print("Akış:", {k: len(v) for k, v in veri["akis"].items()})
     ayrinti = KLASOR / "d"
     ayrinti.mkdir(exist_ok=True)
+    demo = veri.pop("demo")
+    (ayrinti / "demo.json").write_text(json.dumps(demo, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(f"Demo: {len(demo['h'])} hisse, {len(demo['gun'])} gün, {(ayrinti / 'demo.json').stat().st_size // 1024} KB")
     haberli = sum(bool(x.get("haber")) for x in veri["hisseler"])
     # ağır alanlar ayrı dosyalara: ana sayfa hızlı açılsın
     for n, x in enumerate(veri["hisseler"] + veri["fonlar"]):

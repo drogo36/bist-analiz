@@ -11,7 +11,7 @@
 /* Pusula: deniz haritası kâğıdı, mürekkep laciverti; her bölümün ve her varlık sınıfının kendi bayrak rengi var. */
 :root{--bg:#eef2f8;--kart:#fff;--cizgi:#dbe2ee;--yazi:#14203a;--soluk:#55617c;--yesil:#0a7442;--yesil-z:#def5e8;--kirmizi:#c01f30;--kirmizi-z:#fde6e8;--sari:#855700;--sari-z:#fff0c7;--mavi:#2346c7;--renk:#2346c7;
 --baslik:"Bricolage Grotesque","Avenir Next","Segoe UI",system-ui,sans-serif;--metin:"Figtree",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-[data-s="Piyasalar"]{--renk:#086579}[data-s="Fonlar"]{--renk:#6a35b8}[data-s="Haberler"]{--renk:#a5245f}[data-s="Portföyüm"]{--renk:#1b2a63}[data-s="Karne"]{--renk:#8a4b08}
+[data-s="Piyasalar"]{--renk:#086579}[data-s="Fonlar"]{--renk:#6a35b8}[data-s="Haberler"]{--renk:#a5245f}[data-s="Portföyüm"]{--renk:#1b2a63}[data-s="Demo"]{--renk:#8a4b08}
 [data-g]{--a:#17213a}[data-g="BIST"]{--a:#2346c7}[data-g="ABD"]{--a:#08707f}[data-g="Avrupa"]{--a:#3d3a9e}[data-g="Asya"]{--a:#a5245f}[data-g="Kripto"]{--a:#b04f00}[data-g="Döviz"]{--a:#44607c}[data-g="Emtia"]{--a:#876000}[data-g="Fon"]{--a:#6a35b8}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
@@ -116,6 +116,8 @@ dialog::backdrop{background:#0d1630b8}
 @media(max-width:600px){dialog{width:100%;max-width:100%;height:94vh;max-height:94vh;margin:auto 0 0;border-radius:24px 24px 0 0}#arama{height:94vh}canvas{height:320px}}
 @media(min-width:1080px){.bas::after{right:-70px;width:190px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+#dtuval{display:block;width:100%;height:240px;background:#fff;border-radius:16px;margin:8px 0}
+#dform select{width:100%;font:inherit;padding:14px 16px;border-radius:14px;border:1px solid #c3cbdd;background:#fff;color:inherit;margin:8px 0}
 </style></head><body><main id="ana"></main><dialog id="detay"></dialog><nav id="alt"></nav>
 <button id="ara-ac" aria-label="Ara"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
 <dialog id="arama"><button class="dugme" id="ara-kapat">Kapat</button><input id="q" type="search" placeholder="Hisse, fon veya kripto ara" autocomplete="off"><div class="cipler" id="tur"></div><div id="bulunan"></div></dialog>
@@ -211,8 +213,73 @@ function portfoyum(){
  <div class="izgara">${kartlar}</div><form class="kart" id="ekle"><b>Aldığını ekle</b><input name="kod" list="kodlar" required placeholder="Kod yaz (ör. THYAO)" autocomplete="off"><datalist id="kodlar">${[...V.hisseler.filter(h=>h.grup!=='Endeks'),...V.fonlar].map(h=>`<option value="${esc(h.kod)}">`).join('')}</datalist>
  <input name="adet" type="number" min="0.0001" step="any" required placeholder="Adet"><input name="alis" type="number" min="0.000001" step="any" required placeholder="Alış fiyatı (aracın para biriminde)"><button class="dugme">Ekle</button></form>`;
 }
+/* demo hesap: asistan sanal parayla kendi alır satar. Karar gün kapanışında, işlem ertesi gün açılışta. */
+const AZAMI=8,KOMISYON=.002,STOP=.92;
+let demo=null,DV=null,dhata=false,ksec='demo',dadet=30;
+try{demo=JSON.parse(localStorage.getItem('demo'))}catch(e){}
+const demoKaydet=()=>{try{localStorage.setItem('demo',JSON.stringify(demo))}catch(e){}};
+const trh=d=>d.split('-').reverse().join('.');
+function demoYukle(){
+ if(DV||dhata)return;
+ fetch(`d/demo.json?v=${encodeURIComponent(V.zaman)}`).then(c=>{if(!c.ok)throw 0;return c.json()}).then(j=>{DV=j;ciz()}).catch(()=>{dhata=true;ciz()});
+}
+function benzet(tutar,bas){
+ const H=DV.h,son=DV.gun.length-1,poz={},islemler=[],egri=[],fiyatAl=(k,t)=>{while(t>=0&&H[k].c[t]==null)t--;return t<0?0:H[k].c[t]};
+ let nakit=tutar,emir=[],deger=tutar,kapanan=0,karli=0;
+ for(let t=bas;t<=son;t++){
+  for(const e of emir){const o=H[e.kod]?.o[t];if(o==null)continue;
+   if(e.al){const n=Math.floor(Math.min(nakit,e.butce)/(o*(1+KOMISYON)));if(n<1)continue;nakit-=n*o*(1+KOMISYON);poz[e.kod]={n,alis:o,gun:t};islemler.push({t,al:true,kod:e.kod,n,f:o,neden:e.neden})}
+   else{const p=poz[e.kod];if(!p)continue;const gelir=p.n*o*(1-KOMISYON),kar=gelir-p.n*p.alis*(1+KOMISYON);nakit+=gelir;delete poz[e.kod];kapanan++;if(kar>0)karli++;islemler.push({t,al:false,kod:e.kod,n:p.n,f:o,neden:e.neden,kar})}}
+  deger=nakit+Object.entries(poz).reduce((a,[k,p])=>a+p.n*fiyatAl(k,t),0);egri.push(deger);
+  emir=[];
+  for(const[k,p]of Object.entries(poz)){const c=H[k].c[t];if(c==null)continue;
+   if(c<p.alis*STOP)emir.push({al:false,kod:k,neden:'Zarar-durdur: alışın %8 altında'});else if(H[k].s[t]==='S')emir.push({al:false,kod:k,neden:'Trend zayıfladı (SAT sinyali)'})}
+  const bos=AZAMI-Object.keys(poz).length+emir.length;
+  const ivme=k=>t>=21&&H[k].c[t-21]?H[k].c[t]/H[k].c[t-21]:0;
+  Object.keys(H).filter(k=>H[k].s[t]==='A'&&!poz[k]).sort((a,b)=>H[b].p[t]-H[a].p[t]||ivme(b)-ivme(a)).slice(0,Math.max(0,bos))
+   .forEach(k=>emir.push({al:true,kod:k,butce:deger/AZAMI,neden:`Güç ${H[k].p[t]}/100`}));
+ }
+ let zirve=tutar,dusus=0;for(const d of egri){zirve=Math.max(zirve,d);dusus=Math.min(dusus,d/zirve-1)}
+ return{nakit,poz,islemler,egri,deger,emir,kapanan,karli,dusus:dusus*100,fiyatAl};
+}
+function demoBaslaForm(){
+ return `<form class="kart" id="dform"><b>Demo hesabı aç</b><div class="soluk">Sanal para. Asistan BIST hisselerinde kendi karar verip alır satar; gerçek emir gönderilmez.</div>
+ <input name="tutar" type="number" min="1000" step="any" required value="100000" placeholder="Demo bakiye (TL)">
+ <select name="sure"><option value="0">Bugünden başla (ileriye doğru izle)</option><option value="21">1 ay önce başlamış olsaydı</option><option value="63">3 ay önce başlamış olsaydı</option><option value="126" selected>6 ay önce başlamış olsaydı</option><option value="250">1 yıl önce başlamış olsaydı</option></select>
+ <button class="dugme">Başlat</button></form>`;
+}
+function demoSayfa(){
+ const uyari=`<div class="kart guven"><b class="s">Bu bir kâr garantisi değil, deneme</b><div>Sinyaller geçmiş testlerde güvenilir bir üstünlük göstermedi. Gerçek parayla uygulamadan önce sonucu BIST 100 ile karşılaştır. Geçmiş deneme bugünkü hisse listesiyle yapıldığı için olduğundan iyi görünebilir.</div></div>`;
+ if(!demo)return uyari+demoBaslaForm();
+ if(dhata)return'<p class="k">Demo verisi indirilemedi. Sayfayı yenile.</p>';
+ if(!DV){demoYukle();return'<p class="soluk">Demo hesabı hesaplanıyor…</p>'}
+ let bas=DV.gun.findIndex(g=>g>=demo.bas);if(bas<0)bas=DV.gun.length-1;
+ const yuvarla=x=>Math.round(x*100)/100,S=benzet(demo.tutar,bas),son=DV.gun.length-1,getiri=yuvarla((S.deger/demo.tutar-1)*100),endeks=yuvarla((DV.endeks[son]/DV.endeks[bas]-1)*100);
+ const emirler=S.emir.map(e=>`<button class="kart arac" data-kod="${esc(e.kod)}"><span class="ad">${esc(e.kod)}</span>${rozet(e.al?'AL':'SAT')}<div class="soluk">${esc(e.neden)}${e.al?` · en çok ${tl(Math.min(e.butce,S.nakit+S.emir.filter(x=>!x.al).reduce((a,x)=>a+S.poz[x.kod].n*S.fiyatAl(x.kod,son),0)))} TL`:''}</div></button>`).join('');
+ const eldeki=Object.entries(S.poz).map(([k,p])=>{const f=S.fiyatAl(k,son);return`<button class="kart arac" data-kod="${esc(k)}"><div class="ust"><div class="orta"><span class="ad">${esc(k)}</span><div class="soluk">${p.n} adet · alış ${tl(p.alis)} · ${trh(DV.gun[p.gun])}</div></div><div class="sag"><span class="fiyat">${tl(p.n*f)} TL</span>${yz(Math.round((f/p.alis-1)*1e4)/100)}</div></div></button>`}).join('');
+ const gecmis=[...S.islemler].reverse().map(i=>`<button class="kart arac" data-kod="${esc(i.kod)}"><span class="ad">${esc(i.kod)}</span>${rozet(i.al?'AL':'SAT')}<div>${trh(DV.gun[i.t])} · ${i.n} adet × ${tl(i.f)} TL</div><div class="soluk">${esc(i.neden)}${i.al?'':` · sonuç <b class="${i.kar>=0?'g':'k'}">${i.kar>0?'+':''}${tl(i.kar)} TL</b>`}</div></button>`);
+ setTimeout(()=>demoCiz(S.egri,bas),0);
+ return `<div class="kart toplam"><div class="soluk">Demo hesap değeri · başlangıç ${tl(demo.tutar)} TL, ${trh(DV.gun[bas])}</div><div class="ad">${tl(S.deger)} TL</div>${tl(S.deger-demo.tutar)} TL (${yz(getiri)})</div>
+ <div class="uclu kart"><div><span class="soluk">BIST 100 aynı sürede</span><b>${yz(endeks)}</b></div><div><span class="soluk">Nakit</span><b>${tl(S.nakit)}</b></div><div><span class="soluk">En büyük düşüş</span><b>${yz(yuvarla(S.dusus))}</b></div></div>
+ ${bas<son?`<p><b class="${getiri>endeks?'g':'k'}">${getiri>endeks?'Bu dönemde BIST 100 önünde.':'Bu dönemde BIST 100 gerisinde: endekse yatırmak daha iyi sonuç verirdi.'}</b> ${S.kapanan} satışın ${S.karli} tanesi kârlı.</p><canvas id="dtuval"></canvas><div class="soluk">Mavi: demo hesap · Turuncu: aynı para BIST 100'de olsaydı</div>`:'<p>Hesap bugün açıldı. Aşağıdaki emirler bir sonraki işlem gününün açılış fiyatıyla gerçekleşir; yeni veri gelince burada görünür.</p>'}
+ <h2>Sıradaki açılışta yapacakları</h2><div class="izgara">${emirler||'<p class="soluk">Bekliyor: yeni alım veya satım yok.</p>'}</div>
+ <h2>Elindekiler (${Object.keys(S.poz).length}/${AZAMI})</h2><div class="izgara">${eldeki||'<p class="soluk">Henüz hisse yok.</p>'}</div>
+ <h2>İşlem geçmişi (${gecmis.length})</h2><div class="izgara">${gecmis.slice(0,dadet).join('')||'<p class="soluk">Henüz işlem yok.</p>'}</div>${gecmis.length>dadet?'<button class="dugme" data-dahaislem="1">Daha fazla işlem</button>':''}
+ <h2>Kuralları</h2><p>En çok ${AZAMI} hisse, her birine hesabın en çok 1/${AZAMI}'i. AL sinyali veren ve çok işlem gören en güçlü hisseleri alır. SAT sinyalinde veya alışın %8 altında satar. Her işlemde %${tl(KOMISYON*100)} komisyon düşülür. Vergi ve fiyat kayması dahil değildir.</p>
+ ${uyari}<button class="dugme" data-demosifirla="1">Demoyu sıfırla</button>`;
+}
+function demoCiz(egri,bas){
+ const c=$('#dtuval');if(!c)return;const r=devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;c.width=W*r;c.height=H*r;const x=c.getContext('2d');x.scale(r,r);
+ const e=DV.endeks.slice(bas).map(v=>v/DV.endeks[bas]*demo.tutar),hepsi=[...egri,...e];let alt=Math.min(...hepsi),ust=Math.max(...hepsi);const pay=(ust-alt)*.08||1;alt-=pay;ust+=pay;
+ const sag=W-64,X=i=>i*sag/Math.max(1,egri.length-1),Y=v=>6+(ust-v)/(ust-alt)*(H-12);
+ x.font='11px Figtree, system-ui, sans-serif';x.strokeStyle='#e4e9f3';x.fillStyle='#55617c';
+ for(let j=0;j<=3;j++){const v=alt+(ust-alt)*j/3;x.beginPath();x.moveTo(0,Y(v));x.lineTo(sag,Y(v));x.stroke();x.fillText(Math.round(v).toLocaleString('tr-TR'),sag+4,Y(v)+3)}
+ for(const[d,renk]of[[e,'#e08a00'],[egri,'#2346c7']]){x.strokeStyle=renk;x.lineWidth=2;x.beginPath();d.forEach((v,i)=>i?x.lineTo(X(i),Y(v)):x.moveTo(X(i),Y(v)));x.stroke()}
+}
 function karne(){
- return bas('Karne',`<p>Sinyaller geçmişte tuttu mu? Her piyasa için ${V.ufuk} işlem günü sonrasına bakılır.</p>`)+Object.keys(V.karne).map(g=>`<h2>${g}</h2><div class="izgara">${guven(g,'AL')}${guven(g,'SAT')}</div>`).join('')
+ const cip=cipler('ksec',[['demo','Demo hesap'],['karne','Sinyal karnesi']],ksec);
+ if(ksec==='demo')return bas('Demo','<div class="soluk">Sanal parayla asistanın nasıl karar verdiğini izle</div>')+cip+demoSayfa();
+ return bas('Karne',`<p>Sinyaller geçmişte tuttu mu? Her piyasa için ${V.ufuk} işlem günü sonrasına bakılır.</p>`)+cip+Object.keys(V.karne).map(g=>`<h2>${g}</h2><div class="izgara">${guven(g,'AL')}${guven(g,'SAT')}</div>`).join('')
  +'<p class="soluk">Son 2 yılın fiyatlarıyla geriye dönük test. Komisyon, vergi ve kur dahil değil. Liste bugünün büyük isimlerinden seçildiği için sonuç olduğundan iyi görünebilir.</p>';
 }
 const G={n:120,son:0,bb:true,ort:false,sd:true,rsi:false,imlec:null,oynat:0,h:null};
@@ -321,13 +388,16 @@ function ara(){
 $('#ara-ac').onclick=()=>{$('#q').value='';ara();$('#arama').showModal();$('#q').focus()};
 $('#ara-kapat').onclick=()=>$('#arama').close();
 $('#q').oninput=ara;
-const SAYFA={'Sinyaller':sinyaller,'Piyasalar':piyasalar,'Fonlar':fonlar,'Haberler':haberSayfa,'Portföyüm':portfoyum,'Karne':karne};
-const IKON={'Sinyaller':'<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>','Piyasalar':'<path d="M7 4v3m0 8v4M17 3v4m0 7v4"/><rect x="4.5" y="7" width="5" height="8" rx="1"/><rect x="14.5" y="7" width="5" height="7" rx="1"/>','Fonlar':'<path d="M11 4a8.5 8.5 0 1 0 9 9h-9z"/><path d="M14.5 3.5a7 7 0 0 1 6 6h-6z"/>','Haberler':'<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M7 9h10M7 12.5h10M7 16h6"/>','Portföyüm':'<rect x="3.5" y="7.5" width="17" height="12" rx="2.5"/><path d="M9 7.5V5h6v2.500M3.500 12.500h17"/>','Karne':'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6M8.500 13l2.500 2.500 4.500-5"/>'};
+const SAYFA={'Sinyaller':sinyaller,'Piyasalar':piyasalar,'Fonlar':fonlar,'Haberler':haberSayfa,'Portföyüm':portfoyum,'Demo':karne};
+const IKON={'Sinyaller':'<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>','Piyasalar':'<path d="M7 4v3m0 8v4M17 3v4m0 7v4"/><rect x="4.5" y="7" width="5" height="8" rx="1"/><rect x="14.5" y="7" width="5" height="7" rx="1"/>','Fonlar':'<path d="M11 4a8.5 8.5 0 1 0 9 9h-9z"/><path d="M14.5 3.5a7 7 0 0 1 6 6h-6z"/>','Haberler':'<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M7 9h10M7 12.5h10M7 16h6"/>','Portföyüm':'<rect x="3.5" y="7.5" width="17" height="12" rx="2.5"/><path d="M9 7.5V5h6v2.500M3.500 12.500h17"/>','Demo':'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6M8.500 13l2.500 2.500 4.500-5"/>'};
 function ciz(){
  document.body.dataset.s=secili;
  $('#ana').innerHTML=SAYFA[secili]()+'<p class="soluk uyarimetni">Sinyaller basit fiyat kurallarından otomatik üretilir; yatırım tavsiyesi değildir. Karar ve sorumluluk sana aittir.</p>';
  $('#alt').innerHTML=Object.keys(SAYFA).map(s=>`<button class="${s===secili?'aktif':''}" data-sayfa="${s}"><svg viewBox="0 0 24 24" aria-hidden="true">${IKON[s]}</svg>${s}</button>`).join('');
  $('meta[name=theme-color]').content=getComputedStyle(document.body).getPropertyValue('--renk').trim();
+ const df=$('#dform');if(df)df.onsubmit=e=>{e.preventDefault();const d=new FormData(df),n=+d.get('sure');dhata=false;dadet=30;
+  const baslat=()=>{demo={tutar:+d.get('tutar'),bas:DV.gun[Math.max(0,DV.gun.length-1-n)]};demoKaydet();ciz()};
+  if(DV)return baslat();fetch(`d/demo.json?v=${encodeURIComponent(V.zaman)}`).then(c=>{if(!c.ok)throw 0;return c.json()}).then(j=>{DV=j;baslat()}).catch(()=>alert('Demo verisi indirilemedi.'))};
  const ff=$('#fara');if(ff)ff.oninput=()=>{fq=ff.value;$('#fliste').innerHTML=fonListe()};
  const a=$('#ara');if(a)a.oninput=()=>$('#liste').innerHTML=suz(a.value);
  const f=$('#ekle');if(f)f.onsubmit=e=>{e.preventDefault();const d=new FormData(f);const kod=d.get('kod').trim().toUpperCase();if(!bul(kod))return alert('Bu kod listede yok.');portfoy.push({kod,adet:+d.get('adet'),alis:+d.get('alis')});kaydet();ciz()};
@@ -343,6 +413,9 @@ document.addEventListener('click',e=>{
  if(x=t('fsira')){fsira=x.dataset.fsira;return ciz()}
  if(x=t('ftur')){ftur=x.dataset.ftur;adet=50;return ciz()}
  if(x=t('hk')){hk=x.dataset.hk;return ciz()}
+ if(x=t('ksec')){ksec=x.dataset.ksec;return ciz()}
+ if(t('dahaislem')){dadet+=100;return ciz()}
+ if(t('demosifirla')){demo=null;demoKaydet();return ciz()}
  if(t('dahafazla')){adet+=100;return ciz()}
  if(x=t('tur')){tur=x.dataset.tur;return ara()}
  if(x=t('yildiz')){const k=x.dataset.yildiz;favori=favori.includes(k)?favori.filter(f=>f!==k):[...favori,k];try{localStorage.setItem('favori',JSON.stringify(favori))}catch(e){}x.textContent=favori.includes(k)?'★':'☆';return ciz()}
