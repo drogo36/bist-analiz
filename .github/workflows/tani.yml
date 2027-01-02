@@ -1,0 +1,15 @@
+name: tani
+on:
+  push:
+    branches: [tani]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: gh run download 53269181116 -n github-pages -D eski && tar -xf eski/artifact.tar -C eski && node tani.js
+        env:
+          GH_TOKEN: ${{ github.token }}
