@@ -34,10 +34,6 @@ jobs:
           path: onbellek
           key: fon-${{ github.run_id }}
           restore-keys: fon-
-      - run: python3 tohum.py
-        env:
-          GH_TOKEN: ${{ github.token }}
-        continue-on-error: true
       - run: python3 analiz.py
       - run: node demo_rapor.js
         continue-on-error: true
