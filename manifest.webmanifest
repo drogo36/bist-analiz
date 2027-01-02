@@ -1,1 +1,2 @@
-{"name":"Pusula","short_name":"Pusula","start_url":"./","display":"standalone","background_color":"#2346c7","theme_color":"#2346c7","icons":[{"src":"ikon.png","sizes":"512x512","type":"image/png"}]}
+{"id":"./","name":"Pusula","short_name":"Pusula","description":"Borsa, fon, haber ve demo hesap","lang":"tr","start_url":"./","scope":"./","display":"standalone","background_color":"#2346c7","theme_color":"#2346c7",
+"icons":[{"src":"ikon-192.png","sizes":"192x192","type":"image/png"},{"src":"ikon.png","sizes":"512x512","type":"image/png"},{"src":"ikon-maske.png","sizes":"512x512","type":"image/png","purpose":"maskable"}]}

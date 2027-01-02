@@ -5,10 +5,11 @@ on:
     - cron: "0 16 * * 1-5"   # hafta içi 19:00 (Türkiye)
     - cron: "0 6 * * 1-5"    # hafta içi 09:00, sabah haberleri
     - cron: "30 21 * * 1-5"  # ABD kapanışından sonra
+    - cron: "0 9 * * 6,0"    # hafta sonu, haber ve kripto
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [analiz.py, sablon.html, liste.json, manifest.webmanifest, .github/workflows/guncelle.yml]
+    paths: [analiz.py, sablon.html, liste.json, manifest.webmanifest, sw.js, 'ikon*.png', .github/workflows/guncelle.yml]
 
 permissions:
   contents: read
@@ -37,11 +38,16 @@ jobs:
       - run: python3 analiz.py
       - run: node demo_rapor.js
         continue-on-error: true
-      - run: mkdir site && cp rapor.html site/index.html && cp -r d manifest.webmanifest sw.js ikon.png site/
+      - run: mkdir site && cp rapor.html site/index.html && cp -r d manifest.webmanifest sw.js ikon*.png site/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
       - id: deploy
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - if: steps.deploy.outcome == 'failure'   # GitHub bazen ilk denemede reddeder
+        run: sleep 60
+      - if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
       # GitHub 60 gün işlem görmeyen depoda zamanlamayı durdurur; bu adım açık tutar
       - run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/guncelle.yml/enable"

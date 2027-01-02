@@ -1,12 +1,12 @@
 <!doctype html>
 <html lang="tr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pusula">
 <meta name="theme-color" content="#2346c7">
 <title>Pusula</title>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Figtree:wght@400..800&display=swap">
-<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="ikon.png"><link rel="icon" href="ikon.png">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="ikon-apple.png"><link rel="icon" href="ikon.png">
 <style>
 /* Pusula: deniz haritası kâğıdı, mürekkep laciverti; her bölümün ve her varlık sınıfının kendi bayrak rengi var. */
 :root{--bg:#eef2f8;--kart:#fff;--cizgi:#dbe2ee;--yazi:#14203a;--soluk:#55617c;--yesil:#0a7442;--yesil-z:#def5e8;--kirmizi:#c01f30;--kirmizi-z:#fde6e8;--sari:#855700;--sari-z:#fff0c7;--mavi:#2346c7;--renk:#2346c7;
@@ -153,6 +153,7 @@ main,.bas{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16p
 }
 .portfoy .orta .soluk{white-space:normal}
 #ara-ac{transition:transform .2s,opacity .2s}#ara-ac.gizli{transform:translateY(-90px);opacity:0;pointer-events:none}
+.yukle{margin:0 0 14px}.yukle>b{display:block;font:750 18px var(--baslik);margin-bottom:6px}.yukle .dugme{margin:4px 0 0}
 </style></head><body><main id="ana"></main><dialog id="detay"></dialog><nav id="alt"></nav>
 <button id="ara-ac" aria-label="Ara"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
 <dialog id="arama"><button class="dugme" id="ara-kapat">Kapat</button><input id="q" type="search" placeholder="Hisse, fon veya kripto ara" autocomplete="off"><div class="cipler" id="tur"></div><div id="bulunan"></div></dialog>
@@ -202,12 +203,29 @@ function eylem(p,h){
  if(h.sinyal==='SAT')return['SAT',h.neden];
  return['TUT',h.sinyal==='AL'?'Trend güçlü':h.neden];
 }
+/* uygulama olarak yükleme ve veri yaşı */
+let yukle=null,gizle=false;try{gizle=localStorage.getItem('yukleGizle')==='1'}catch(e){}
+const kurulu=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();yukle=e;if(secili==='Sinyaller')ciz()});
+addEventListener('appinstalled',()=>{yukle=null;gizle=true;ciz()});
+function yuklemeKarti(){
+ if(kurulu()||gizle)return'';
+ const u=navigator.userAgent,ios=/iPhone|iPad|iPod/.test(u)||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1),safari=/Safari/.test(u)&&!/Chrome|CriOS|Edg|FxiOS|Android/.test(u);
+ const nasil=yukle?'<button class="dugme" data-yukle="1">Uygulamayı yükle</button>':ios?'<div>Safari\'de <b>Paylaş</b> (yukarı oklu kare) → <b>Ana Ekrana Ekle</b> → <b>Ekle</b>.</div>':safari?'<div>Safari menüsünde <b>Dosya</b> → <b>Dock\'a Ekle</b>.</div>':'<div>Tarayıcı menüsünden <b>Uygulamayı yükle</b> veya <b>Ana ekrana ekle</b>\'yi seç.</div>';
+ return `<div class="kart yukle"><b>Pusula'yı uygulama olarak kur</b>${nasil}<a class="sil" href="#" data-yuklegizle="1">Şimdi değil</a></div>`;
+}
+function eskiUyari(){
+ const m=V.zaman.match(/(\d+)\.(\d+)\.(\d+) (\d+):(\d+)/);if(!m)return'';
+ const gun=(Date.now()-new Date(m[3],m[2]-1,m[1],m[4],m[5]))/864e5;
+ return gun>4?`<div class="kart guven"><b class="s">Veri ${Math.floor(gun)} gündür güncellenmedi</b><div>İnternet bağlantını kontrol et. Bağlantın varsa otomatik güncelleme durmuş olabilir.</div></div>`:'';
+}
 function sinyaller(){
  const H=V.hisseler.filter(h=>h.grup!=='Endeks'&&(grup==='Tümü'||h.grup===grup));
  const say=s=>H.filter(h=>h.sinyal===s).length;
  const secilen=H.filter(h=>h.sinyal===liste).sort((a,b)=>liste==='SAT'?a.puan-b.puan:b.puan-a.puan||(b.get.a??0)-(a.get.a??0));
  const benim=portfoy.map(p=>{const h=bul(p.kod),[e,n]=eylem(p,h);return h?`<button class="kart arac" data-kod="${esc(p.kod)}" data-g="${esc(h.grup)}"><div class="ust">${mono(h)}<div class="orta"><span class="ad">${esc(p.kod)}</span>${rozet(e)}<div class="soluk" style="white-space:normal">${esc(n)}</div></div></div></button>`:''}).join('');
  return `${bas('Pusula',`<div class="soluk">${V.zaman} · gün sonu verisi, canlı değil</div>`,`<div class="endeksler">${V.hisseler.filter(h=>h.grup==='Endeks').map(h=>`<button data-kod="${esc(h.kod)}"><span class="ad2">${esc(h.ad)}</span><b>${tl(h.fiyat)}</b><span>${yz(h.get.g)}</span></button>`).join('')}</div>`)}
+ ${eskiUyari()}${yuklemeKarti()}
  ${favori.some(bul)?`<h2>Favorilerim</h2><div class="izgara">${favori.filter(bul).map(k=>satir(bul(k))).join('')}</div>`:''}
  ${benim?`<h2>Elindekiler için</h2><div class="izgara">${benim}</div>`:''}
  <h2>Piyasa seç</h2>${cipler('grup',GRUPLAR,grup)}
@@ -227,7 +245,7 @@ function piyasalar(){
 let ftur='Yatırım fonu',fq='';
 const fonListe=()=>{const q=duz(fq),a=sirala(V.fonlar.filter(h=>h.tur===ftur&&anahtar(h).includes(q)),fsira);return a.slice(0,adet).map(satir).join('')+dahafazla(a.length)||'<p>Sonuç yok.</p>'};
 function fonlar(){
- return `${bas('Fonlar',`<div class="soluk">TEFAS · ${V.fonlar.length} fon · seçtiğin döneme göre en yüksek getiri üstte</div>`)}${cipler('ftur',[['Yatırım fonu','Yatırım'],['Emeklilik fonu','Emeklilik']],ftur)}${cipler('fsira',DONEM,fsira)}
+ return `${bas('Fonlar',`<div class="soluk">TEFAS · ${V.fonlar.length} fon · fiyat tarihi ${V.fonlar.reduce((a,f)=>f.gun>a?f.gun:a,'').split('-').reverse().join('.')||'–'} · seçtiğin döneme göre en yüksek getiri üstte</div>`)}${cipler('ftur',[['Yatırım fonu','Yatırım'],['Emeklilik fonu','Emeklilik']],ftur)}${cipler('fsira',DONEM,fsira)}
  <input id="fara" placeholder="Fon kodu veya adı" autocomplete="off" value="${esc(fq)}"><div class="izgara" id="fliste">${fonListe()}</div>
  ${V.fon_hata.length?`<p class="k">Alınamayan: ${esc(V.fon_hata.join(', '))}</p>`:''}<p class="soluk">Geçmiş getiri geleceği göstermez.</p>`;
 }
@@ -456,6 +474,8 @@ document.addEventListener('click',e=>{
  if(x=t('ksec')){ksec=x.dataset.ksec;return ciz()}
  if(t('dahaislem')){dadet+=100;return ciz()}
  if(t('demosifirla')){demo=null;demoKaydet();return ciz()}
+ if(t('yukle')){if(yukle){yukle.prompt();yukle=null;ciz()}return}
+ if(t('yuklegizle')){e.preventDefault();gizle=true;try{localStorage.setItem('yukleGizle','1')}catch(_){}return ciz()}
  if(t('dahafazla')){adet+=100;return ciz()}
  if(x=t('tur')){tur=x.dataset.tur;return ara()}
  if(x=t('yildiz')){const k=x.dataset.yildiz;favori=favori.includes(k)?favori.filter(f=>f!==k):[...favori,k];try{localStorage.setItem('favori',JSON.stringify(favori))}catch(e){}x.textContent=favori.includes(k)?'★':'☆';return ciz()}
@@ -493,4 +513,6 @@ if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.
 secili=ADLAR.find(s=>adres(s)===decodeURIComponent(location.hash))||secili;
 history.replaceState({s:secili,n:0},'',adres(secili));
 ciz();
+/* uygulama uzun süre arka planda kaldıysa açılışta yeni veriyi al */
+let gizlendi=0;document.addEventListener('visibilitychange',()=>{if(document.hidden)gizlendi=Date.now();else if(gizlendi&&Date.now()-gizlendi>18e5&&navigator.onLine&&!acik.length)location.reload()});
 </script></body></html>
