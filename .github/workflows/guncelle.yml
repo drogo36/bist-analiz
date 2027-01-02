@@ -34,7 +34,13 @@ jobs:
           path: onbellek
           key: fon-${{ github.run_id }}
           restore-keys: fon-
+      - run: python3 tohum.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+        continue-on-error: true
       - run: python3 analiz.py
+      - run: node demo_rapor.js
+        continue-on-error: true
       - run: mkdir site && cp rapor.html site/index.html && cp -r d manifest.webmanifest sw.js ikon.png site/
       - uses: actions/upload-pages-artifact@v3
         with:
